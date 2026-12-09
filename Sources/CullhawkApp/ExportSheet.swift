@@ -5,6 +5,7 @@ struct ExportSheet: View {
     @Environment(CullSession.self) private var session
     @Environment(\.dismiss) private var dismiss
     @AppStorage("embedXMP") private var embed = false
+    @AppStorage("writeFraming") private var framing = false
 
     private enum Stage: Equatable { case options, writing, done }
     @State private var stage = Stage.options
@@ -22,7 +23,7 @@ struct ExportSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
         }
-        .frame(width: 480, height: 440)
+        .frame(width: 480, height: 500)
         .animation(Theme.bouncy, value: stage)
         .interactiveDismissDisabled(stage == .writing)
     }
@@ -57,6 +58,16 @@ struct ExportSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            if session.hasFramingSuggestions {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Straighten and crop where Cullhawk suggests", isOn: $framing)
+                    Text("Adds a straighten and crop you can adjust in Lightroom. Photos you’ve already cropped are left alone.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             HStack {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -64,7 +75,7 @@ struct ExportSheet: View {
                 Button("Write \(session.count.formatted()) Ratings") {
                     stage = .writing
                     Task {
-                        summary = await session.exportToLightroom(embed: embed)
+                        summary = await session.exportToLightroom(embed: embed, framing: framing)
                         stage = .done
                     }
                 }

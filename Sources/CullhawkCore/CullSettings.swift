@@ -69,6 +69,8 @@ public struct CullSettings: Sendable, Codable, Equatable {
     public var maxTiltDegrees = 10.0
     /// Faces whose box comes within this fraction of the frame edge are flagged as cut off.
     public var faceEdgeMargin = 0.005
+    /// The tightest suggested crop, as a fraction of the frame's width and height.
+    public var minCropSize = 0.5
 
     // MARK: Duplicates and picks
 

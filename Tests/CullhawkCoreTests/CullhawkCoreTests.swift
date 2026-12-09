@@ -506,3 +506,182 @@ func photo(_ result: CullResult, _ name: String) -> CulledPhoto {
     let noFaces = Culler.cull([analysis("x.jpg")], settings: CullSettings())
     #expect(try FacePanel.render(noFaces.groups[0], in: noFaces) == nil)
 }
+
+// MARK: - Expressions, framing, sneak peeks and updates
+
+@Test func smilesAndConfirmedBlinks() {
+    var smiling = face()
+    smiling.isSmiling = true
+    var straight = face()
+    straight.isSmiling = false
+    let happy = Scoring.assess(analysis("a", faces: [smiling]), settings: CullSettings())
+    let serious = Scoring.assess(analysis("b", faces: [straight]), settings: CullSettings())
+    #expect(happy.breakdown.expression == 1)
+    #expect(serious.breakdown.expression == 0)
+    #expect(happy.score > serious.score)
+
+    // Narrow eyes alone are only half closed; with Core Image agreeing, a blink.
+    var narrow = face(eyes: 0.22)
+    #expect(issues(analysis("c", faces: [narrow])) == [.eyesHalfClosed])
+    narrow.detectorEyesClosed = true
+    #expect(issues(analysis("d", faces: [narrow])) == [.eyesClosed])
+    // Core Image alone doesn't override clearly open eyes.
+    var open = face(eyes: 0.32)
+    open.detectorEyesClosed = true
+    #expect(issues(analysis("e", faces: [open])).isEmpty)
+}
+
+func framed(horizon: Double? = nil, subject: CGRect? = nil) -> PhotoAnalysis {
+    var photo = analysis("f.jpg", horizon: horizon)
+    photo.pixelWidth = 1500
+    photo.pixelHeight = 1000
+    photo.subjectRegion = subject
+    return photo
+}
+
+@Test func straightensTiltedHorizons() throws {
+    #expect(Framing.suggest(for: framed(), settings: CullSettings()) == nil)
+    #expect(Framing.suggest(for: framed(horizon: 0.5), settings: CullSettings()) == nil)
+    #expect(Framing.suggest(for: framed(horizon: 25), settings: CullSettings()) == nil)
+
+    // Vision reports a clockwise tilt as positive; levelling it turns the photo counter-clockwise.
+    let level = try #require(Framing.suggest(for: framed(horizon: 3), settings: CullSettings()))
+    #expect(level.angle == -3)
+    // The largest centred 3:2 box that survives a 3° turn is about 92.8% of the frame.
+    #expect(level.crop.width > 0.9 && level.crop.width < 0.93)
+    #expect(abs(level.crop.midX - 0.5) < 1e-9 && abs(level.crop.midY - 0.5) < 1e-9)
+    #expect(Framing.fits(level.crop, angle: -3, aspect: 1.5))
+    #expect(!Framing.fits(CGRect(x: 0, y: 0, width: 1, height: 1), angle: 3, aspect: 1.5))
+}
+
+@Test func cropsAroundSmallSubjects() throws {
+    let subject = CGRect(x: 0.6, y: 0.5, width: 0.15, height: 0.2)
+    let crop = try #require(Framing.suggest(for: framed(subject: subject), settings: CullSettings())).crop
+    #expect(crop.contains(subject))
+    #expect(crop.width == crop.height)  // same aspect as the frame
+    #expect(crop.width < 0.85 && crop.width >= CullSettings().minCropSize)
+    #expect(crop.minX >= 0 && crop.maxX <= 1 && crop.minY >= 0 && crop.maxY <= 1)
+    // A subject that already fills the frame needs no crop.
+    #expect(Framing.suggest(for: framed(subject: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8)), settings: CullSettings()) == nil)
+}
+
+@Test func writesFramingWithoutReplacingACrop() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let framing = FramingSuggestion(angle: 2.5, crop: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+    func read(_ url: URL, _ path: String) throws -> String? {
+        let metadata = try #require(CGImageMetadataCreateFromXMPData(Data(contentsOf: url) as CFData))
+        return CGImageMetadataCopyStringValueWithPath(metadata, nil, path as CFString) as String?
+    }
+
+    let fresh = dir.appendingPathComponent("a.xmp")
+    try MetadataWriter.writeSidecar(fresh, stars: 4, label: "Green", framing: framing)
+    #expect(try read(fresh, "crs:HasCrop") == "True")
+    #expect(try read(fresh, "crs:CropAngle") == "2.5000")
+    #expect(try read(fresh, "crs:CropLeft") == "0.100000")
+    #expect(try read(fresh, "crs:CropBottom") == "0.900000")
+
+    // The photographer's own crop wins.
+    let edited = dir.appendingPathComponent("b.xmp")
+    let existing = CGImageMetadataCreateMutable()
+    CGImageMetadataRegisterNamespaceForPrefix(existing, MetadataWriter.cameraRawNamespace as CFString, "crs" as CFString, nil)
+    CGImageMetadataSetValueWithPath(existing, nil, "crs:HasCrop" as CFString, "True" as CFString)
+    CGImageMetadataSetValueWithPath(existing, nil, "crs:CropAngle" as CFString, "-1.0" as CFString)
+    try (CGImageMetadataCreateXMPData(existing, nil)! as Data).write(to: edited)
+    try MetadataWriter.writeSidecar(edited, stars: 4, label: "Green", framing: framing)
+    #expect(try read(edited, "crs:CropAngle") == "-1.0")
+    #expect(try read(edited, "xmp:Rating") == "4")
+}
+
+@Test func exportsSneakPeekJPEGs() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let source = dir.appendingPathComponent("IMG_1.jpg")
+    // A 600×400 photo with a GPS position, as phones and some cameras record.
+    let destination = try #require(CGImageDestinationCreateWithURL(source as CFURL, "public.jpeg" as CFString, 1, nil))
+    let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 51.5, kCGImagePropertyGPSLatitudeRef: "N"]
+    CGImageDestinationAddImage(destination, cgImage(texture(width: 600, height: 400)), [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+    #expect(CGImageDestinationFinalize(destination))
+
+    var photo = Culler.cull([analysis("IMG_1.jpg")], settings: CullSettings()).photos[0]
+    photo.analysis.url = source
+    photo.assessment.framing = FramingSuggestion(angle: 2, crop: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5))
+    let out = dir.appendingPathComponent("out", isDirectory: true)
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+    let small = try JPEGExporter.export(photo, to: out, options: .init(maxPixelSize: 300))
+    let framed = try JPEGExporter.export(photo, to: out, options: .init(maxPixelSize: nil, applyFraming: true))
+    #expect(small.lastPathComponent == "IMG_1.jpg")
+    #expect(framed.lastPathComponent == "IMG_1-2.jpg")
+
+    func info(_ url: URL) throws -> [CFString: Any] {
+        let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    }
+    #expect(try info(small)[kCGImagePropertyPixelWidth] as? Int == 300)
+    #expect(try info(framed)[kCGImagePropertyPixelWidth] as? Int == 300)
+    #expect(try info(framed)[kCGImagePropertyPixelHeight] as? Int == 200)
+    #expect(try info(small)[kCGImagePropertyGPSDictionary] == nil)
+}
+
+@Test func comparesVersions() throws {
+    let v = { (s: String) in AppVersion(s)! }
+    #expect(v("0.0.1") < v("0.0.2"))
+    #expect(v("v0.0.9") < v("0.1"))
+    #expect(v("0.1.0-alpha") < v("0.1.0"))
+    #expect(v("0.1.0-alpha") < v("0.1.0-beta"))
+    #expect(v("1.0.0-beta.2") < v("1.0.0-beta.10"))
+    #expect(v("1.0") == v("1.0.0"))
+    #expect(AppVersion("Elevate") == nil)
+    #expect(v("v0.0.1-alpha").description == "0.0.1-alpha")
+}
+
+@Test func findsNewerReleases() throws {
+    let json = """
+    [
+      {"tag_name": "v0.2.0-beta", "name": "Soar", "body": "Beta", "html_url": "https://github.com/x/y/releases/3", "draft": false, "prerelease": true},
+      {"tag_name": "v0.1.0", "name": "", "body": "Stable", "html_url": "https://github.com/x/y/releases/2", "draft": false, "prerelease": false},
+      {"tag_name": "v9.9.9", "name": "Draft", "body": null, "html_url": "https://github.com/x/y/releases/4", "draft": true, "prerelease": false},
+      {"tag_name": "v0.0.1-alpha", "name": "Elevate", "body": "First", "html_url": "https://github.com/x/y/releases/1", "draft": false, "prerelease": true}
+    ]
+    """
+    let releases = try UpdateCheck.releases(from: Data(json.utf8))
+    #expect(releases.count == 3)
+    #expect(releases.first { $0.version == AppVersion("0.1.0")! }?.name == "v0.1.0")
+
+    let stable = UpdateCheck.newest(in: releases, newerThan: AppVersion("0.0.1")!, includePrereleases: false)
+    #expect(stable?.version == AppVersion("0.1.0")!)
+    let testing = UpdateCheck.newest(in: releases, newerThan: AppVersion("0.0.1-alpha")!, includePrereleases: true)
+    #expect(testing?.name == "Soar")
+    #expect(UpdateCheck.newest(in: releases, newerThan: AppVersion("0.2.0")!, includePrereleases: true) == nil)
+}
+
+@Test func straighteningLevelsTheHorizon() throws {
+    // Sky over ground, with the boundary tilted 4° counter-clockwise.
+    let (w, h) = (600, 400)
+    let context = try #require(CGContext(
+        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ))
+    context.setFillColor(CGColor(red: 0.5, green: 0.7, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    context.translateBy(x: Double(w) / 2, y: Double(h) / 2)
+    context.rotate(by: 4 * .pi / 180)  // y-up: counter-clockwise
+    context.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.1, alpha: 1))
+    context.fill(CGRect(x: -1000, y: -1000, width: 2000, height: 1000))
+    let tilted = try #require(context.makeImage())
+
+    // Turning it 4° clockwise, as `FramingSuggestion.angle` means, levels it.
+    let crop = Framing.fit(CGRect(x: 0, y: 0, width: 1, height: 1), angle: 4, aspect: 1.5)
+    let level = try #require(JPEGExporter.render(tilted, framing: FramingSuggestion(angle: 4, crop: crop)))
+
+    func groundStarts(_ image: CGImage, atColumn x: Int) -> Int {
+        let gray = GrayImage(image)!
+        return (0..<gray.height).first { gray.pixels[$0 * gray.width + x] < 100 } ?? -1
+    }
+    let tilt = { (image: CGImage) in
+        abs(groundStarts(image, atColumn: image.width / 10) - groundStarts(image, atColumn: image.width * 9 / 10))
+    }
+    #expect(tilt(tilted) > 25)
+    #expect(tilt(level) <= 2)
+}

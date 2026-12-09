@@ -1,173 +1,64 @@
 # Cullhawk
 
-Photo culling for photographers. A wedding or event shoot produces 3,000–5,000
-frames. Cullhawk scores each one, groups near-duplicates into moments, ranks
-every moment best-first, says why each frame got its decision, and hands the
-result to Lightroom. Everything runs on the Mac, so there's no cap on shoots or
-photos.
+Cullhawk culls photo shoots on the Mac. A wedding or event can easily run to 4,000 frames, most of them near-copies of each other. Cullhawk looks at every frame, works out which ones belong to the same moment, puts the best of each moment first and tells you in plain words why it picked or rejected each one. Then it hands the result to Lightroom.
 
-**Cullhawk is free**, for personal and commercial use, including paid client work.
-Only Larika-Dev distributes it. See [License](#license).
-
-## The Mac app
+It's free, for personal and commercial work alike, and everything runs on your Mac. Nothing is uploaded and there's no limit on shoots or photos.
 
 ![Welcome screen](docs/screenshots/welcome.png)
 
+To build the app you only need Apple's Command Line Tools:
+
 ```sh
-scripts/build-app.sh --open     # builds .build/app/Cullhawk.app
+scripts/build-app.sh --open
 ```
 
-Drop a shoot folder on the window (or the Dock icon). Cullhawk analyses it with a
-live progress view, then shows every **moment** with its frames ranked best-first.
-Analyses are cached, so reopening a shoot is instant. Your own decisions are kept
-per shoot and survive relaunching.
+That leaves Cullhawk.app in .build/app. Drop a shoot folder on the window or on the Dock icon. Analysis runs once, and the results are cached, so opening the same shoot again is instant. Your own picks and rejects are saved per shoot and survive relaunching.
 
-| Key | Action |
+What it checks for. A frame is rejected if it's blurry, if motion blur from camera shake smeared it, if focus missed every face (judged around the eyes, since that's where it matters), if someone's eyes are closed, or if it's badly over or under exposed. Smaller problems only lower the score: slightly soft focus, half closed eyes, a face that's too dark or blown out, a face cut off by the edge of the frame, clipped highlights, flat contrast, noise, a tilted horizon, or a shot that looks like a document or a receipt. People looking down at a bouquet aren't mistaken for blinking, and in profile only the nearer eye counts. The darkness check on faces is set low on purpose so darker skin is never flagged as underexposed.
+
+Smiles count too. Apple's Core Image face detector spots smiles, and it also acts as a second opinion on blinks: narrow eyes that it also sees as shut are treated as a blink. When two frames of a moment score within a couple of points of each other, the one with the better faces goes first, judged on Vision's face quality score, then smiles, then eyes.
+
+On macOS 15 and later Cullhawk also uses Apple's aesthetics model, which rates how good a photo looks beyond the technical checks. It feeds into the score, and the frames it likes best show up under Standouts in the sidebar.
+
+Framing suggestions. When Vision finds a tilted horizon (between 1.5° and 10°, since steeper tilts are usually deliberate) Cullhawk works out the turn that levels it and the largest crop that leaves no blank corners. When the subject is small in the frame it also suggests a tighter crop around them, keeping the original aspect ratio. Press C in the loupe to see the suggestion. When you export to Lightroom you can choose to include it as an ordinary straighten and crop, which you can adjust or reset there. Photos you've already cropped are never touched.
+
+Using the app is mostly keyboard work.
+
+| Key | What it does |
 | --- | --- |
-| P / U / X | Mark as pick / alternate / reject (then move to the next photo) |
+| P, U, X | Mark as pick, alternate or reject, then move on |
 | R | Go back to Cullhawk's suggestion |
-| ← → | Previous / next photo |
-| ↑ ↓ | Previous / next moment |
+| ← → | Previous or next photo |
+| ↑ ↓ | Previous or next moment |
 | Space | Open or close the loupe |
-| Z | Zoom the loupe to the faces, to compare eyes across a burst |
-| F | Show face boxes with eye and focus readings |
-| ⌘1 / ⌘2 | Moments / grid |
-| ⌘E | Export ratings and labels to Lightroom |
-| ⇧⌘E | Copy picks to a folder |
-| ⌘Z | Undo any decision |
+| Z | Zoom to the faces, handy for comparing eyes across a burst |
+| F | Show what was measured on each face |
+| C | Show the suggested straighten and crop |
+| ⌘1, ⌘2 | Moments or grid |
+| ⌘E | Export ratings to Lightroom |
+| ⌥⌘E | Save sneak peek JPEGs of the picks |
+| ⇧⌘E | Copy the picks to a folder |
+| ⌘Z | Undo |
 
-The sidebar filters by decision or by reason ("eyes closed", "motion blur"…). The
-inspector shows the reason, the score breakdown, each face close up, and the raw
-measurements. Strictness for focus, eyes, exposure and grouping is adjustable in
-Settings (⌘,) and re-culls instantly, with no re-analysis.
+The sidebar filters by decision or by reason, so you can look at every "eyes closed" reject in one go. The inspector on the right shows the reason, the score broken down, a close-up of each face and the raw measurements. Settings has sliders for how strict focus, eyes, exposure and grouping should be, and changing them re-sorts the shoot straight away without analysing anything again.
+
+Lightroom doesn't store its pick and reject flags in files, so Cullhawk uses stars and colour labels instead. Picks get three to five stars depending on score and a green label, alternates get one star, and rejects get no stars and a red label. RAW files get an .xmp sidecar, merged into any sidecar that's already there and never replacing it. JPEG, HEIC, TIFF and DNG files carry their metadata inside, so Cullhawk only writes to them if you ask it to, and even then it only rewrites the metadata, not the pixels. If the photos are already in a Lightroom catalog, select them and choose Metadata › Read Metadata from Files.
 
 ![Export to Lightroom](docs/screenshots/export.png)
 
-### Releasing
+Sneak peeks are JPEGs of the picks for sharing the same night, 2048 or 3000 pixels on the long side or full size. They're straight out of camera rather than edits, saved in sRGB, and GPS location is left out unless you keep it.
 
-`scripts/release.sh` signs the app with a Developer ID, notarizes it with Apple,
-staples the ticket and writes `.build/app/Cullhawk-<version>.zip` for download.
-It needs an Apple Developer Program membership; the one-time setup is at the top
-of the script.
-
-## Checks
-
-**Rejects** make a frame unusable, and it is never picked:
-
-| Check | How |
-| --- | --- |
-| Blurry | Laplacian variance over the sharpest tiles of the frame, with sensor noise subtracted, so grain doesn't pass for detail and a sharp subject on a soft background still passes |
-| Motion blur | A soft frame whose remaining edges all run one way (structure-tensor coherence): camera shake or panning rather than missed focus |
-| Soft focus on face | Sharpness around the eyes (Vision eye landmarks) for every main face; one sharp face is enough for a couple shot |
-| Eyes closed | Eye openness from the eye contour; one blink rejects a group shot |
-| Over/underexposed | Mean luminance and the share of clipped highlights and crushed shadows |
-
-**Warnings** lower the score, but the frame can still be picked:
-
-| Check | How |
-| --- | --- |
-| Slightly soft | Sharp enough to keep, not crisp |
-| Subject out of focus | No faces, and the main subject found by Vision saliency is soft while something else is sharp |
-| Eyes half closed | Between open and closed, or eyes that look closed while the head is tilted down (looking at a bouquet isn't a blink) |
-| Face too dark / blown out | Exposure inside each face. The darkness threshold is kept low so that darker skin is never mistaken for underexposure |
-| Face cut off | A main face runs into the frame edge |
-| Clipped highlights, low contrast | From the luminance histogram |
-| Noisy | Sensor noise estimated from the flattest parts of the frame (Immerkær's method) |
-| Tilted horizon | Vision horizon detection; tilts past 10° are taken as deliberate |
-| Utility shot | Apple's aesthetics model says it's a document, receipt or screenshot (macOS 15+) |
-
-Faces shorter than 6% of the frame count as background and are ignored. With the
-head turned towards profile, only the nearer eye counts.
-
-## Scoring, ranking and reasons
-
-Each frame gets a 0–100 score from focus, eyes, exposure, Vision's face capture
-quality, Apple's aesthetics score (macOS 15+) and composition. Each warning takes
-a few points off. Near-duplicates are grouped by Vision image feature prints and
-capture time. Within each moment, frames are ranked best-first. When frames score
-within `tieMargin` points of the best, the one with the best face quality goes
-first, since near-identical frames should be decided by the faces.
-
-Every frame gets a reason, for example:
-
-```
-moment 12 (5 frames)
-   88.1  IMG_4021.CR3      pick: best of 5 (score 88), over IMG_4020.CR3 for better faces
-   88.9  IMG_4020.CR3      alternate: #2 of 5, faces not as good as IMG_4021.CR3
-   81.0  IMG_4019.CR3      alternate: #3 of 5, 7.1 below IMG_4021.CR3; tilted horizon
-   62.4  IMG_4022.CR3      rejected: eyes closed
-   40.2  IMG_4018.CR3      rejected: motion blur
-```
-
-## Usage
+There's a command line version too, which does everything except the browsing:
 
 ```sh
 swift build -c release
-.build/release/cullhawk ~/Shoots/2026-12-05-wedding -v --write-xmp --face-panels panels --report cull.json
+.build/release/cullhawk ~/Shoots/wedding -v --write-xmp --frame --sneak-peeks ~/Desktop/peeks
 ```
 
-- `-v` lists every moment, best frame first, with reasons.
-- `--face-panels <dir>` saves one image per moment with every face cropped side by
-  side: one row per frame (best first), one column per person, and a coloured stripe
-  for the decision.
-- `--report <file>` saves every measurement, score breakdown and reason as JSON.
-- `--settings <file>` loads threshold overrides from a JSON object. Run
-  `--print-settings` to see them all. Unknown keys are an error, so a typo can't
-  silently do nothing.
+Run it with --help for the full list of options, including --report for a JSON file of every measurement and --settings for a file of tuned thresholds. The defaults are a starting point and are best adjusted against a shoot you've already culled by hand.
 
-### Lightroom
+When Cullhawk opens it asks GitHub, at most once a day, whether a newer release is out, and if there is one it offers a link to it. It sends nothing about you or your photos, and you can turn it off in Settings or check by hand from the Cullhawk menu.
 
-| Decision | Lightroom |
-| --- | --- |
-| pick | 3–5 stars by score, green label |
-| alternate | 1 star |
-| reject | 0 stars, red label |
+For development, scripts/test.sh runs the tests and scripts/release.sh signs, notarizes and packages a release, which needs an Apple Developer ID. The analysis lives in the CullhawkCore library, with the app and the command line tool as thin layers on top. Cullhawk has no third party dependencies. It's built entirely on Swift and on frameworks that ship with macOS (Vision, Core Image, ImageIO and SwiftUI), and it bundles no outside models, fonts or artwork.
 
-Lightroom's pick/reject flags live only in its catalog, so ratings and labels are
-how a cull gets handed over. RAW files get an `.xmp` sidecar. Existing sidecars are
-merged, never replaced, and one that can't be parsed is left alone. JPEG, HEIC,
-TIFF, PNG and DNG keep XMP inside the file, so they're only written with
-`--embed`. This rewrites the file's metadata without re-encoding the pixels. If the
-photos are already in a catalog, run *Metadata › Read Metadata from Files* in
-Lightroom.
-
-When a RAW and a JPEG share a name, only the RAW is analysed.
-
-The defaults are starting points and still need calibrating against real shoots.
-
-## Development
-
-Requires macOS 14+ and Swift 6. Command Line Tools are enough; Xcode isn't needed.
-
-```sh
-swift build
-scripts/test.sh
-```
-
-`CullhawkCore` holds all the analysis, scoring, grouping, ranking and face-panel
-logic. `cullhawk` (the command line) and `CullhawkApp` (the SwiftUI Mac app) are
-thin layers over it.
-
-Debug builds of the app can be driven by a script that snapshots its windows,
-for reviewing the UI without screen-recording permission. See
-`Sources/CullhawkApp/DebugDriver.swift`.
-
-## License
-
-Cullhawk is freeware under the [Cullhawk Freeware License](LICENSE):
-
-- **Free to use** for personal and commercial work, on any number of Macs, with
-  no fees or per-photo charges.
-- **Only Larika-Dev distributes it.** Please don't share copies, mirror it or
-  publish modified versions. Link to the official download instead.
-- You may read the source and build it for your own use.
-- Your photos, and the ratings and reports Cullhawk makes from them, are yours.
-
-Because redistribution is restricted, Cullhawk is source-available, not open
-source.
-
-## Dependencies
-
-Cullhawk has no third-party dependencies. It uses only the Swift standard library
-and Apple system frameworks that ship with macOS (ImageIO, CoreGraphics, Vision).
-It bundles no machine-learning models, datasets, fonts or other third-party assets.
+Cullhawk is freeware under the [Cullhawk Freeware License](LICENSE). You can use it for free, commercially or not, on as many Macs as you like, and you can read the source and build it for yourself. Please don't share copies, mirror it or publish modified versions: link people to the official download instead. Because of that, it's source available rather than open source. Your photos, and the ratings and reports Cullhawk makes from them, are yours.

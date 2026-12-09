@@ -11,6 +11,9 @@ extension CodingUserInfoKey {
 public struct PhotoAnalysis: Sendable, Codable {
     public var url: URL
     public var captureDate: Date?
+    /// Size of the upright frame as analysed; its aspect ratio is what framing needs.
+    public var pixelWidth: Int?
+    public var pixelHeight: Int?
     /// Peak sharpness (noise removed) of the most detailed part of the frame.
     public var peakSharpness: Double
     /// Peak sharpness of the main subject found by saliency, when there is one.
@@ -33,6 +36,8 @@ public struct PhotoAnalysis: Sendable, Codable {
     public init(
         url: URL,
         captureDate: Date? = nil,
+        pixelWidth: Int? = nil,
+        pixelHeight: Int? = nil,
         peakSharpness: Double,
         subjectSharpness: Double? = nil,
         subjectRegion: CGRect? = nil,
@@ -47,6 +52,8 @@ public struct PhotoAnalysis: Sendable, Codable {
     ) {
         self.url = url
         self.captureDate = captureDate
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
         self.peakSharpness = peakSharpness
         self.subjectSharpness = subjectSharpness
         self.subjectRegion = subjectRegion
@@ -70,7 +77,7 @@ public struct PhotoAnalysis: Sendable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case url, captureDate, peakSharpness, subjectSharpness, subjectRegion, noiseSigma
+        case url, captureDate, pixelWidth, pixelHeight, peakSharpness, subjectSharpness, subjectRegion, noiseSigma
         case gradientCoherence, exposure, faces, horizon, aesthetics, featurePrint, error
     }
 
@@ -78,6 +85,8 @@ public struct PhotoAnalysis: Sendable, Codable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(url, forKey: .url)
         try c.encodeIfPresent(captureDate, forKey: .captureDate)
+        try c.encodeIfPresent(pixelWidth, forKey: .pixelWidth)
+        try c.encodeIfPresent(pixelHeight, forKey: .pixelHeight)
         try c.encode(peakSharpness, forKey: .peakSharpness)
         try c.encodeIfPresent(subjectSharpness, forKey: .subjectSharpness)
         try c.encodeIfPresent(subjectRegion, forKey: .subjectRegion)
@@ -106,6 +115,8 @@ public enum PhotoAnalyzer {
             return PhotoAnalysis(
                 url: url,
                 captureDate: loaded.captureDate,
+                pixelWidth: gray.width,
+                pixelHeight: gray.height,
                 peakSharpness: gray.peakSharpness(noiseSigma: noise),
                 subjectSharpness: subjectRect.map { gray.peakSharpness(in: $0, grid: 4, topFraction: 0.25, noiseSigma: noise) },
                 subjectRegion: vision.salientRegion,

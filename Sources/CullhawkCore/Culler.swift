@@ -183,8 +183,9 @@ public enum Culler {
         let contenders = ranked.prefix {
             assessments[$0].isUsable && assessments[$0].score >= assessments[top].score - settings.tieMargin
         }
-        func faces(_ i: Int) -> (Double, Double) {
-            (assessments[i].breakdown.faceQuality ?? 0, assessments[i].breakdown.eyes ?? 0)
+        func faces(_ i: Int) -> (Double, Double, Double) {
+            let b = assessments[i].breakdown
+            return (b.faceQuality ?? 0, b.expression ?? 0, b.eyes ?? 0)
         }
         // `max` keeps the first of equals, so without a face difference the top score stays first.
         if let best = contenders.max(by: { faces($0) < faces($1) }), best != top {

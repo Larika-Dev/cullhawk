@@ -50,6 +50,21 @@ public struct ScoreBreakdown: Sendable, Codable, Equatable {
     public var faceQuality: Double?
     public var aesthetics: Double?
     public var composition: Double
+    /// Share of main faces that are smiling.
+    public var expression: Double?
+
+    public init(
+        focus: Double, eyes: Double? = nil, exposure: Double, faceQuality: Double? = nil,
+        aesthetics: Double? = nil, composition: Double, expression: Double? = nil
+    ) {
+        self.focus = focus
+        self.eyes = eyes
+        self.exposure = exposure
+        self.faceQuality = faceQuality
+        self.aesthetics = aesthetics
+        self.composition = composition
+        self.expression = expression
+    }
 }
 
 public struct Assessment: Sendable, Codable {
@@ -57,6 +72,8 @@ public struct Assessment: Sendable, Codable {
     public var score: Double
     public var breakdown: ScoreBreakdown
     public var issues: [Issue]
+    /// A suggested straighten and crop, when the frame would benefit.
+    public var framing: FramingSuggestion?
 
     public var rejects: [Issue] { issues.filter { $0.severity == .reject } }
     public var warnings: [Issue] { issues.filter { $0.severity == .warning } }
@@ -64,7 +81,9 @@ public struct Assessment: Sendable, Codable {
 }
 
 public enum Scoring {
-    static let weights = (focus: 0.35, eyes: 0.2, exposure: 0.15, faceQuality: 0.1, aesthetics: 0.1, composition: 0.1)
+    static let weights = (
+        focus: 0.35, eyes: 0.2, exposure: 0.15, faceQuality: 0.1, aesthetics: 0.1, composition: 0.1, expression: 0.05
+    )
 
     /// Maps a Laplacian variance onto 0...1 on a log scale between the floor and ceiling.
     public static func sharpnessScore(_ variance: Double, settings: CullSettings) -> Double {
@@ -92,20 +111,24 @@ public enum Scoring {
             exposure: exposure(photo, primaryFaces, settings, &issues),
             faceQuality: average(primaryFaces.compactMap(\.captureQuality)),
             aesthetics: aesthetics(photo, &issues),
-            composition: composition(photo, primaryFaces, settings, &issues)
+            composition: composition(photo, primaryFaces, settings, &issues),
+            expression: smiles(primaryFaces)
         )
 
         let w = weights
         let parts: [(Double?, Double)] = [
             (breakdown.focus, w.focus), (breakdown.eyes, w.eyes), (breakdown.exposure, w.exposure),
             (breakdown.faceQuality, w.faceQuality), (breakdown.aesthetics, w.aesthetics),
-            (breakdown.composition, w.composition),
+            (breakdown.composition, w.composition), (breakdown.expression, w.expression),
         ]
         let applicable = parts.compactMap { value, weight in value.map { ($0, weight) } }
         let weighted = applicable.reduce(0) { $0 + $1.0 * $1.1 } / applicable.reduce(0) { $0 + $1.1 }
         let warnings = issues.filter { $0.severity == .warning }.count
         let score = min(100, max(0, 100 * weighted - settings.warningPenalty * Double(warnings)))
-        return Assessment(score: score, breakdown: breakdown, issues: issues)
+        return Assessment(
+            score: score, breakdown: breakdown, issues: issues,
+            framing: Framing.suggest(for: photo, settings: settings)
+        )
     }
 
     // MARK: - Checks
@@ -143,9 +166,13 @@ public enum Scoring {
         for face in faces {
             guard let openness = face.eyeOpenness(profileYaw: s.profileYaw) else { continue }
             scores.append(min(1, max(0, (openness - s.eyeClosedThreshold) / (s.eyeOpenRatio - s.eyeClosedThreshold))))
-            if openness < s.eyeClosedThreshold {
+            let lookingDown = abs(face.pitch ?? 0) >= s.lookingDownPitch
+            // Narrow eyes that Core Image also sees as shut are a blink; on its
+            // own its blink detector is too jumpy to trust.
+            let confirmedBlink = openness < s.eyeHalfClosedThreshold && face.detectorEyesClosed == true
+            if openness < s.eyeClosedThreshold || confirmedBlink {
                 // Eyes lowered to a bouquet or a ring look closed but aren't a blink.
-                if abs(face.pitch ?? 0) >= s.lookingDownPitch { halfClosed = true } else { closed = true }
+                if lookingDown { halfClosed = true } else { closed = true }
             } else if openness < s.eyeHalfClosedThreshold {
                 halfClosed = true
             }
@@ -205,6 +232,11 @@ public enum Scoring {
         guard let a = photo.aesthetics else { return nil }
         if a.isUtility { issues.append(.utilityShot) }
         return (a.overall + 1) / 2
+    }
+
+    private static func smiles(_ faces: [FaceResult]) -> Double? {
+        let known = faces.compactMap(\.isSmiling)
+        return known.isEmpty ? nil : Double(known.filter { $0 }.count) / Double(known.count)
     }
 
     private static func average(_ values: [Double]) -> Double? {

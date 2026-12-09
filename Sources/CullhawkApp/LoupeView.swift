@@ -65,6 +65,15 @@ struct LoupeView: View {
             }
             .toggleStyle(.button)
             .help("Show what Cullhawk checked on each face (F)")
+            Toggle(isOn: Binding(
+                get: { session.showsCropGuide },
+                set: { value in withAnimation(Theme.bouncy) { session.showsCropGuide = value } }
+            )) {
+                Label("Crop", systemImage: "crop.rotate")
+            }
+            .toggleStyle(.button)
+            .disabled(photo.assessment.framing == nil)
+            .help("Show the suggested straighten and crop (C)")
             DecisionControl(photo: photo)
         }
         .padding(.horizontal, 16)
@@ -153,6 +162,10 @@ private struct ZoomableImage: View {
             ZStack(alignment: .topLeading) {
                 PhotoImage(url: photo.id, size: 2800, placeholderSize: 640)
                     .frame(width: fitted.width, height: fitted.height)
+                if session.showsCropGuide, let framing = photo.assessment.framing {
+                    CropGuide(framing: framing, fitted: fitted, scale: scale)
+                        .transition(.opacity)
+                }
                 if session.showsFaceBoxes {
                     ForEach(Array(photo.analysis.faces.enumerated()), id: \.offset) { _, face in
                         FaceBox(face: face, settings: session.settings, fitted: fitted, scale: scale)
@@ -244,6 +257,63 @@ private struct ZoomableImage: View {
     }
 }
 
+/// The suggested crop: everything outside it dimmed, with thirds lines. The
+/// box turns the opposite way to the photo, since straightening turns the
+/// photo under a level crop.
+private struct CropGuide: View {
+    let framing: FramingSuggestion
+    let fitted: CGSize
+    let scale: Double
+
+    var body: some View {
+        let crop = framing.crop
+        let rect = CGRect(
+            x: crop.minX * fitted.width, y: crop.minY * fitted.height,
+            width: crop.width * fitted.width, height: crop.height * fitted.height
+        )
+        let turn = CGAffineTransform(translationX: rect.midX, y: rect.midY)
+            .rotated(by: -framing.angle * .pi / 180)
+            .translatedBy(x: -rect.midX, y: -rect.midY)
+        let box = Path(rect).applying(turn)
+        let thirds = Path { p in
+            for i in 1...2 {
+                let x = rect.minX + rect.width * Double(i) / 3
+                let y = rect.minY + rect.height * Double(i) / 3
+                p.move(to: CGPoint(x: x, y: rect.minY)); p.addLine(to: CGPoint(x: x, y: rect.maxY))
+                p.move(to: CGPoint(x: rect.minX, y: y)); p.addLine(to: CGPoint(x: rect.maxX, y: y))
+            }
+        }.applying(turn)
+
+        ZStack(alignment: .topLeading) {
+            Path { p in
+                p.addRect(CGRect(origin: .zero, size: fitted))
+                p.addPath(box)
+            }
+            .fill(.black.opacity(0.55), style: FillStyle(eoFill: true))
+            thirds.stroke(.white.opacity(0.35), lineWidth: 1 / scale)
+            box.stroke(.white, lineWidth: 1.5 / scale)
+            Text(caption)
+                .font(.system(size: 11, weight: .semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(.black.opacity(0.6), in: Capsule())
+                .foregroundStyle(.white)
+                .fixedSize()
+                .scaleEffect(1 / scale, anchor: .topLeading)
+                .offset(x: rect.minX + 6 / scale, y: rect.minY + 6 / scale)
+        }
+        .frame(width: fitted.width, height: fitted.height, alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
+
+    private var caption: String {
+        var parts: [String] = []
+        if framing.straightens { parts.append(String(format: "Straighten %.1f°", framing.angle)) }
+        parts.append("crop to \(Int((framing.crop.width * 100).rounded()))%")
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// A face's box with what Cullhawk measured, green when it passes.
 private struct FaceBox: View {
     let face: FaceResult
@@ -267,6 +337,9 @@ private struct FaceBox: View {
                     HStack(spacing: 6) {
                         Label(eyes.map { $0 < settings.eyeClosedThreshold ? "closed" : ($0 < settings.eyeHalfClosedThreshold ? "half" : "open") } ?? "—", systemImage: "eye")
                         Label(focusOK ? "sharp" : "soft", systemImage: "scope")
+                        if face.isSmiling == true {
+                            Label("smiling", systemImage: "face.smiling")
+                        }
                     }
                     .font(.system(size: 10, weight: .semibold))
                     .padding(.horizontal, 5)

@@ -7,6 +7,8 @@ import SwiftUI
 enum PhotoFilter: Hashable {
     case all
     case decision(Decision)
+    /// Usable frames Apple's aesthetics model rates highly.
+    case standouts
     case issue(Issue)
 }
 
@@ -29,6 +31,7 @@ struct ExportSummary {
     var sidecars = 0
     var embedded = 0
     var skipped = 0
+    var jpegs = 0
     var failures: [String] = []
 }
 
@@ -74,6 +77,8 @@ final class CullSession {
     var isLoupePresented = false
     var isInspectorPresented = true
     var isExportPresented = false
+    var isSneakPeekPresented = false
+    var showsCropGuide = false
     var showsFaceBoxes = false
     var zoomsToFaces = false
 
@@ -82,6 +87,7 @@ final class CullSession {
     private(set) var visible: [URL] = []
     private(set) var decisionCounts: [Decision: Int] = [:]
     private(set) var issueCounts: [Issue: Int] = [:]
+    private(set) var standoutCount = 0
 
     private(set) var recentFolders: [URL] = Preferences.recentFolders
 
@@ -222,6 +228,7 @@ final class CullSession {
         }
         decisionCounts = decisions
         issueCounts = issues
+        standoutCount = result.photos.filter(isStandout).count
 
         moments = result.groups.compactMap { group in
             let photos = group.ranked.map { result.photos[$0] }.filter(matchesFilter)
@@ -240,6 +247,7 @@ final class CullSession {
         switch filter {
         case .all: true
         case .decision(let d): decision(for: photo) == d
+        case .standouts: isStandout(photo)
         case .issue(let issue): photo.assessment.issues.contains(issue)
         }
     }
@@ -271,6 +279,7 @@ final class CullSession {
         switch filter {
         case .all: count
         case .decision(let d): decisionCounts[d] ?? 0
+        case .standouts: standoutCount
         case .issue(let issue): issueCounts[issue] ?? 0
         }
     }
@@ -340,19 +349,32 @@ final class CullSession {
 
     // MARK: - Hand-off
 
-    /// Writes ratings and labels for Lightroom with the photographer's decisions applied.
-    func exportToLightroom(embed: Bool) async -> ExportSummary {
-        guard let result else { return ExportSummary() }
-        let photos = result.photos.filter { $0.analysis.error == nil }.map { photo -> CulledPhoto in
+    func isStandout(_ photo: CulledPhoto) -> Bool {
+        decision(for: photo) != .reject && (photo.analysis.aesthetics?.overall ?? -1) >= 0.3
+    }
+
+    /// Every photo with the photographer's decisions applied.
+    private var decidedPhotos: [CulledPhoto] {
+        (result?.photos ?? []).filter { $0.analysis.error == nil }.map { photo in
             var decided = photo
             decided.decision = decision(for: photo)
             return decided
         }
+    }
+
+    var hasFramingSuggestions: Bool {
+        result?.photos.contains { $0.assessment.framing != nil } ?? false
+    }
+
+    /// Writes ratings and labels for Lightroom, and optionally the suggested
+    /// straighten and crop.
+    func exportToLightroom(embed: Bool, framing: Bool) async -> ExportSummary {
+        let photos = decidedPhotos
         return await Task.detached(priority: .userInitiated) {
             var summary = ExportSummary()
             for photo in photos {
                 do {
-                    switch try MetadataWriter.write(photo, embed: embed) {
+                    switch try MetadataWriter.write(photo, embed: embed, framing: framing) {
                     case .sidecar: summary.sidecars += 1
                     case .embedded: summary.embedded += 1
                     case .skipped: summary.skipped += 1
@@ -360,6 +382,29 @@ final class CullSession {
                 } catch {
                     summary.failures.append(String(describing: error))
                 }
+            }
+            return summary
+        }.value
+    }
+
+    /// Saves JPEGs of the picks into `folder`, reporting progress as it goes.
+    func exportSneakPeeks(
+        to folder: URL,
+        options: JPEGExporter.Options,
+        progress: @escaping @MainActor (Int, Int) -> Void
+    ) async -> ExportSummary {
+        let picks = decidedPhotos.filter { $0.decision == .pick }
+        return await Task.detached(priority: .userInitiated) {
+            var summary = ExportSummary()
+            for (index, photo) in picks.enumerated() {
+                if Task.isCancelled { break }
+                do {
+                    try JPEGExporter.export(photo, to: folder, options: options)
+                    summary.jpegs += 1
+                } catch {
+                    summary.failures.append(String(describing: error))
+                }
+                await progress(index + 1, picks.count)
             }
             return summary
         }.value

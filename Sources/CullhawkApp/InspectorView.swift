@@ -209,6 +209,12 @@ private struct FaceThumb: View {
                           help: eyes.map { String(format: "Eye openness %.2f", $0) } ?? "Eyes not found")
                 indicator("scope", ok: sharp >= settings.subjectBlurScore,
                           help: String(format: "Focus %.0f%%", sharp * 100))
+                if face.isSmiling == true {
+                    Image(systemName: "face.smiling")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .help("Smiling")
+                }
                 if let quality = face.captureQuality {
                     Text("\(Int(quality * 100))")
                         .font(.caption2.weight(.semibold))
@@ -249,7 +255,15 @@ private struct DetailsSection: View {
                 row("Brightness", a.exposure.meanLuminance.formatted(.percent.precision(.fractionLength(0))))
                 row("Clipped", "\(a.exposure.highlightClipping.formatted(.percent.precision(.fractionLength(1)))) highlights")
                 if let horizon = a.horizon { row("Horizon", String(format: "%.1f°", horizon.angle)) }
-                if let aesthetics = a.aesthetics { row("Aesthetics", String(format: "%+.2f", aesthetics.overall)) }
+                if let aesthetics = a.aesthetics {
+                    row("Aesthetics", String(format: "%+.2f", aesthetics.overall) + (aesthetics.overall >= 0.3 ? ", a standout" : ""))
+                }
+                if let framing = photo.assessment.framing {
+                    row("Framing", [
+                        framing.straightens ? String(format: "straighten %.1f°", framing.angle) : nil,
+                        "crop to \(Int((framing.crop.width * 100).rounded()))%",
+                    ].compactMap { $0 }.joined(separator: ", "))
+                }
                 row("Faces", "\(a.faces.filter(\.isPrimary).count) main, \(a.faces.count) total")
             }
             .font(.caption)

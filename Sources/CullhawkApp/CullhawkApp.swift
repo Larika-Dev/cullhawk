@@ -6,27 +6,32 @@ import SwiftUI
 struct CullhawkApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var session = CullSession()
+    @State private var updates = Updates()
 
     var body: some Scene {
         Window("Cullhawk", id: "main") {
             RootView()
                 .environment(session)
+                .environment(updates)
                 .frame(minWidth: 980, minHeight: 620)
                 .tint(Theme.accent)
                 .onAppear {
                     appDelegate.open = { session.open($0) }
                     #if DEBUG
                     DebugDriver.run(session: session)
+                    if ProcessInfo.processInfo.environment["CULLHAWK_SCRIPT"] != nil { return }
                     #endif
+                    updates.checkOnLaunch()
                 }
         }
         .defaultSize(width: 1360, height: 860)
         .windowToolbarStyle(.unified)
-        .commands { CullhawkCommands(session: session) }
+        .commands { CullhawkCommands(session: session, updates: updates) }
 
         Settings {
             SettingsView()
                 .environment(session)
+                .environment(updates)
                 .tint(Theme.accent)
         }
     }
@@ -61,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct CullhawkCommands: Commands {
     let session: CullSession
+    let updates: Updates
 
     private var culling: Bool { session.phase == .culling && !session.isExportPresented }
     private var hasSelection: Bool { culling && session.selection != nil }
@@ -84,6 +90,9 @@ struct CullhawkCommands: Commands {
         CommandGroup(after: .saveItem) {
             Button("Export to Lightroom…") { session.isExportPresented = true }
                 .keyboardShortcut("e")
+                .disabled(!culling)
+            Button("Export Sneak Peeks…") { session.isSneakPeekPresented = true }
+                .keyboardShortcut("e", modifiers: [.command, .option])
                 .disabled(!culling)
             Button("Copy Picks to Folder…") { session.copyPicks() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
@@ -134,6 +143,19 @@ struct CullhawkCommands: Commands {
             }
             .keyboardShortcut("f", modifiers: [])
             .disabled(!culling)
+            Button(session.showsCropGuide ? "Hide Suggested Crop" : "Show Suggested Crop") {
+                withAnimation(Theme.bouncy) {
+                    session.showsCropGuide.toggle()
+                    if session.showsCropGuide { session.isLoupePresented = true }
+                }
+            }
+            .keyboardShortcut("c", modifiers: [])
+            .disabled(!hasSelection || session.selectedPhoto?.assessment.framing == nil)
+        }
+
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { updates.checkNow() }
+                .disabled(updates.isChecking)
         }
 
         CommandGroup(before: .sidebar) {

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import Vision
 
@@ -23,6 +24,11 @@ public struct FaceResult: Sendable, Codable {
     public var isPrimary: Bool
     /// The face runs into the edge of the frame.
     public var touchesEdge: Bool
+    /// Core Image's expression detector: smiling, and whether both eyes look
+    /// shut. A second opinion next to Vision's landmarks; nil when it didn't
+    /// find this face.
+    public var isSmiling: Bool?
+    public var detectorEyesClosed: Bool?
 
     public init(
         boundingBox: CGRect,
@@ -36,7 +42,9 @@ public struct FaceResult: Sendable, Codable {
         eyeSharpness: Double? = nil,
         exposure: ExposureStats,
         isPrimary: Bool,
-        touchesEdge: Bool = false
+        touchesEdge: Bool = false,
+        isSmiling: Bool? = nil,
+        detectorEyesClosed: Bool? = nil
     ) {
         self.boundingBox = boundingBox
         self.captureQuality = captureQuality
@@ -50,6 +58,8 @@ public struct FaceResult: Sendable, Codable {
         self.exposure = exposure
         self.isPrimary = isPrimary
         self.touchesEdge = touchesEdge
+        self.isSmiling = isSmiling
+        self.detectorEyesClosed = detectorEyesClosed
     }
 
     /// The sharpness that decides whether focus landed: the eyes when found.
@@ -76,7 +86,9 @@ public struct Aesthetics: Sendable, Codable, Equatable {
 }
 
 public struct Horizon: Sendable, Codable, Equatable {
-    /// Tilt in degrees; positive is counter-clockwise.
+    /// Tilt in degrees as Vision reports it: positive when the horizon is
+    /// turned clockwise, negative when counter-clockwise (checked against
+    /// rendered test images).
     public var angle: Double
     public var confidence: Double
 }
@@ -141,6 +153,7 @@ enum VisionAnalyzer {
         let imageSize = CGSize(width: image.width, height: image.height)
         let largestArea = observations.map { $0.boundingBox.width * $0.boundingBox.height }.max() ?? 0
         let margin = settings.faceEdgeMargin
+        let expressions = expressions(in: image)
 
         return observations.enumerated().map { index, face in
             let box = face.boundingBox
@@ -148,6 +161,8 @@ enum VisionAnalyzer {
             let faceRect = PixelRect(normalized: topLeftBox, width: gray.width, height: gray.height)
             let leftEye = face.landmarks?.leftEye?.pointsInImage(imageSize: imageSize)
             let rightEye = face.landmarks?.rightEye?.pointsInImage(imageSize: imageSize)
+            let expression = expressions.max { overlap($0.box, topLeftBox) < overlap($1.box, topLeftBox) }
+                .flatMap { overlap($0.box, topLeftBox) > 0.3 ? $0 : nil }
 
             return FaceResult(
                 boundingBox: topLeftBox,
@@ -163,9 +178,45 @@ enum VisionAnalyzer {
                 },
                 exposure: gray.exposure(in: faceRect),
                 isPrimary: box.height >= settings.minFaceHeight && box.width * box.height >= largestArea * 0.25,
-                touchesEdge: box.minX < margin || box.minY < margin || box.maxX > 1 - margin || box.maxY > 1 - margin
+                touchesEdge: box.minX < margin || box.minY < margin || box.maxX > 1 - margin || box.maxY > 1 - margin,
+                isSmiling: expression?.smiling,
+                detectorEyesClosed: expression?.eyesClosed
             )
         }
+    }
+
+    private struct Expression {
+        /// Normalized, top-left origin.
+        var box: CGRect
+        var smiling: Bool
+        var eyesClosed: Bool
+    }
+
+    /// Smiles and blinks from Core Image's face detector, which Vision doesn't offer.
+    private static func expressions(in image: CGImage) -> [Expression] {
+        guard let detector = CIDetector(
+            ofType: CIDetectorTypeFace, context: nil,
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+        ) else { return [] }
+        let w = Double(image.width), h = Double(image.height)
+        let features = detector.features(in: CIImage(cgImage: image), options: [CIDetectorSmile: true, CIDetectorEyeBlink: true])
+        return features.compactMap { $0 as? CIFaceFeature }.map { face in
+            // Core Image measures in pixels from the bottom-left.
+            let b = face.bounds
+            return Expression(
+                box: CGRect(x: b.minX / w, y: 1 - b.maxY / h, width: b.width / w, height: b.height / h),
+                smiling: face.hasSmile,
+                eyesClosed: face.leftEyeClosed && face.rightEyeClosed
+            )
+        }
+    }
+
+    /// Intersection over union.
+    static func overlap(_ a: CGRect, _ b: CGRect) -> Double {
+        let i = a.intersection(b)
+        guard !i.isNull else { return 0 }
+        let intersection = i.width * i.height
+        return intersection / (a.width * a.height + b.width * b.height - intersection)
     }
 
     /// A box around both eyes, padded to take in lashes and brows, in

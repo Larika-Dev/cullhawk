@@ -15,6 +15,11 @@ let usage = """
       --embed                Also write XMP into JPEG/HEIC/TIFF/PNG/DNG files.
                              This rewrites the originals (pixels are untouched)
       --report <file>        Save the full analysis as JSON
+      --frame                With --write-xmp, add a suggested straighten and
+                             crop (never replacing an existing crop); with
+                             --sneak-peeks, apply it to the JPEGs
+      --sneak-peeks <dir>    Save JPEGs of the picks for sharing tonight
+      --sneak-peek-size <px> Longest side of those JPEGs (default 2048, 0 = full)
       --face-panels <dir>    Save a close-up of every face across each burst,
                              one row per frame, best first
       --settings <file>      Load threshold overrides from a JSON object
@@ -41,6 +46,9 @@ var folder: URL?
 var recursive = false
 var writeXMP = false
 var embed = false
+var frame = false
+var sneakPeeksURL: URL?
+var sneakPeekSize = 2048
 var verbose = false
 var reportURL: URL?
 var panelsURL: URL?
@@ -72,6 +80,9 @@ while !arguments.isEmpty {
     case "-r", "--recursive": recursive = true
     case "--write-xmp": writeXMP = true
     case "--embed": embed = true
+    case "--frame": frame = true
+    case "--sneak-peeks": sneakPeeksURL = URL(fileURLWithPath: value(after: arg), isDirectory: true)
+    case "--sneak-peek-size": sneakPeekSize = max(0, Int(number(after: arg)))
     case "-v", "--verbose": verbose = true
     case "--report": reportURL = URL(fileURLWithPath: value(after: arg))
     case "--face-panels": panelsURL = URL(fileURLWithPath: value(after: arg), isDirectory: true)
@@ -153,7 +164,7 @@ if writeXMP {
     var sidecars = 0, embedded = 0, skipped = 0, failed = 0
     for photo in result.photos where photo.analysis.error == nil {
         do {
-            switch try MetadataWriter.write(photo, embed: embed) {
+            switch try MetadataWriter.write(photo, embed: embed, framing: frame) {
             case .sidecar: sidecars += 1
             case .embedded: embedded += 1
             case .skipped: skipped += 1
@@ -165,6 +176,26 @@ if writeXMP {
     }
     print("metadata: \(sidecars) sidecars, \(embedded) embedded, \(skipped) skipped, \(failed) failed")
     if skipped > 0 { print("  (non-RAW files are only written with --embed)") }
+}
+
+if let sneakPeeksURL {
+    let picks = result.photos.filter { $0.decision == .pick }
+    let options = JPEGExporter.Options(maxPixelSize: sneakPeekSize == 0 ? nil : sneakPeekSize, applyFraming: frame)
+    do {
+        try FileManager.default.createDirectory(at: sneakPeeksURL, withIntermediateDirectories: true)
+    } catch {
+        fail("cannot create \(sneakPeeksURL.path): \(error.localizedDescription)")
+    }
+    var saved = 0
+    for photo in picks {
+        do {
+            try JPEGExporter.export(photo, to: sneakPeeksURL, options: options)
+            saved += 1
+        } catch {
+            FileHandle.standardError.write(Data("cullhawk: \(error)\n".utf8))
+        }
+    }
+    print("sneak peeks: \(saved) JPEGs in \(sneakPeeksURL.path)")
 }
 
 if let panelsURL {

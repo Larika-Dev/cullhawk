@@ -1,3 +1,4 @@
+import CullhawkCore
 import SwiftUI
 
 struct WelcomeView: View {
@@ -37,6 +38,12 @@ struct WelcomeView: View {
             .frame(maxWidth: 620)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomTrailing) {
+            Text(CullhawkVersion.displayName)
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(14)
+        }
         .background(.background)
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) ?? urls.first?.deletingLastPathComponent() else { return false }

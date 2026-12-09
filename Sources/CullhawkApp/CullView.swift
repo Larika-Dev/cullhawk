@@ -32,6 +32,7 @@ struct CullView: View {
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
         .sheet(isPresented: $session.isExportPresented) { ExportSheet() }
+        .sheet(isPresented: $session.isSneakPeekPresented) { SneakPeekSheet() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) else { return false }
             session.open(folder)
@@ -101,6 +102,10 @@ struct SidebarView: View {
                 row(.all, "All Photos", "photo.on.rectangle.angled", .primary)
                 ForEach([Decision.pick, .alternate, .reject], id: \.self) { decision in
                     row(.decision(decision), decision.pluralTitle, decision.symbol, decision.color)
+                }
+                if session.standoutCount > 0 {
+                    row(.standouts, "Standouts", "sparkles", Theme.accent)
+                        .help("Frames Apple’s aesthetics model rates highly")
                 }
             }
             if !rejectIssues.isEmpty {

@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 
-VERSION=0.1.0
+VERSION=$(sed -n 's/.*static let number = "\(.*\)".*/\1/p' Sources/CullhawkCore/Version.swift)
 APP=.build/app/Cullhawk.app
 WORK=.build/app-work
 

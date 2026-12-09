@@ -6,6 +6,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(CullSession.self) private var session
     @AppStorage("autoAdvance") private var autoAdvance = true
+    @AppStorage("checkForUpdates") private var checkForUpdates = true
+    @Environment(Updates.self) private var updates
 
     var body: some View {
         @Bindable var session = session
@@ -39,6 +41,22 @@ struct SettingsView: View {
 
             Section("Workflow") {
                 Toggle("Move to the next photo after marking one", isOn: $autoAdvance)
+            }
+
+            Section {
+                Toggle("Check for new versions when Cullhawk opens", isOn: $checkForUpdates)
+                LabeledContent("Version") {
+                    HStack {
+                        Text(CullhawkVersion.displayName).foregroundStyle(.secondary)
+                        Button("Check Now") { updates.checkNow() }
+                            .disabled(updates.isChecking)
+                    }
+                }
+            } header: {
+                Text("Updates")
+            } footer: {
+                Text("Asks GitHub whether a newer release is out, at most once a day. Nothing about you or your photos is sent.")
+                    .foregroundStyle(.secondary)
             }
 
             Section {

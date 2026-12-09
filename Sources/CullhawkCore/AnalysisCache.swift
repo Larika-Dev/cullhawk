@@ -6,7 +6,7 @@ import Foundation
 /// and modification date are unchanged and the analysis-time settings match.
 public struct AnalysisCache: Sendable {
     /// Bump when measurements change meaning, to discard old caches.
-    static let formatVersion = 1
+    static let formatVersion = 2
 
     public let directory: URL
 

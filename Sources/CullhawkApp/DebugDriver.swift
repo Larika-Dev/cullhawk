@@ -33,6 +33,8 @@ enum DebugDriver {
                 case "loupe": session.isLoupePresented.toggle()
                 case "faces": session.zoomsToFaces.toggle()
                 case "boxes": session.showsFaceBoxes.toggle()
+                case "crop": session.showsCropGuide.toggle()
+                case "sneak": session.isSneakPeekPresented.toggle()
                 case "grid": session.layout = .grid
                 case "moments": session.layout = .moments
                 case "filter": session.filter = argument == "all" ? .all : .decision(Decision(rawValue: argument) ?? .pick)
