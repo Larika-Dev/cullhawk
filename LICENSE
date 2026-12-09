@@ -1,0 +1,76 @@
+Cullhawk Freeware License
+
+Copyright (c) 2026 Larika-Dev. All rights reserved.
+
+"Cullhawk" (the "Software") means the Cullhawk app, command-line tool,
+libraries, source code, icons and documentation published by Larika-Dev
+(the "Licensor").
+
+1. Free use for any purpose
+
+   The Licensor grants you a free, worldwide, non-exclusive licence to
+   download, install and use the Software, for personal or commercial
+   purposes, on any number of computers. Commercial use includes using the
+   Software in paid photography work for clients. No fee, subscription or
+   per-photo charge applies.
+
+2. Only the Licensor distributes the Software
+
+   You may not, without the Licensor's written permission:
+
+   a. distribute, publish, share, upload, mirror or otherwise make the
+      Software, or any copy of it, available to anyone else, whether as the
+      app, an installer, an archive or source code;
+   b. sell, rent, lease, lend or sublicense the Software, or charge for
+      access to it;
+   c. distribute modified versions of the Software, or software built from
+      any part of its source code;
+   d. remove or change any copyright notice, licence or branding in the
+      Software.
+
+   You may point others to the Licensor's official download location.
+
+3. Source code
+
+   Where the source code is published, you may read it, and build and modify
+   it for your own use. Section 2 still applies: you may not distribute it,
+   or anything built from it. Viewing or forking the public repository
+   through GitHub's own features is permitted only to the extent GitHub's
+   Terms of Service require.
+
+4. Your photos
+
+   The Licensor claims no rights over your photos or over the ratings,
+   labels, reports and other results the Software produces from them. They
+   are yours.
+
+5. Ownership
+
+   The Software is licensed, not sold. The Licensor keeps all rights not
+   expressly granted in this licence. The Cullhawk name and icon may not be
+   used to identify any other product.
+
+6. Third-party components
+
+   The Software uses frameworks that are part of macOS (including Vision,
+   ImageIO and SwiftUI). They are not distributed with the Software and are
+   governed by Apple's own terms.
+
+7. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NON-INFRINGEMENT. The Software writes metadata to
+   your files; keep backups of your work.
+
+8. Limitation of liability
+
+   TO THE EXTENT PERMITTED BY LAW, IN NO EVENT SHALL THE LICENSOR BE LIABLE
+   FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING LOST PHOTOS, LOST
+   PROFITS OR BUSINESS INTERRUPTION, ARISING FROM OR IN CONNECTION WITH THE
+   SOFTWARE OR ITS USE.
+
+9. Termination
+
+   This licence ends automatically if you break its terms. You must then
+   stop using the Software and delete your copies.

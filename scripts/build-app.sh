@@ -35,6 +35,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Larika-Dev. Free for personal and commercial use.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

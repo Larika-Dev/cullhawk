@@ -6,6 +6,9 @@ every moment best-first, says why each frame got its decision, and hands the
 result to Lightroom. Everything runs on the Mac, so there's no cap on shoots or
 photos.
 
+**Cullhawk is free**, for personal and commercial use, including paid client work.
+Only Larika-Dev distributes it. See [License](#license).
+
 ## The Mac app
 
 ![Welcome screen](docs/screenshots/welcome.png)
@@ -149,7 +152,21 @@ Debug builds of the app can be driven by a script that snapshots its windows,
 for reviewing the UI without screen-recording permission. See
 `Sources/CullhawkApp/DebugDriver.swift`.
 
-## Dependencies and licensing
+## License
+
+Cullhawk is freeware under the [Cullhawk Freeware License](LICENSE):
+
+- **Free to use** for personal and commercial work, on any number of Macs, with
+  no fees or per-photo charges.
+- **Only Larika-Dev distributes it.** Please don't share copies, mirror it or
+  publish modified versions. Link to the official download instead.
+- You may read the source and build it for your own use.
+- Your photos, and the ratings and reports Cullhawk makes from them, are yours.
+
+Because redistribution is restricted, Cullhawk is source-available, not open
+source.
+
+## Dependencies
 
 Cullhawk has no third-party dependencies. It uses only the Swift standard library
 and Apple system frameworks that ship with macOS (ImageIO, CoreGraphics, Vision).
