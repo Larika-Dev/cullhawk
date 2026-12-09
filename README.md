@@ -40,6 +40,13 @@ Settings (⌘,) and re-culls instantly, with no re-analysis.
 
 ![Export to Lightroom](docs/screenshots/export.png)
 
+### Releasing
+
+`scripts/release.sh` signs the app with a Developer ID, notarizes it with Apple,
+staples the ticket and writes `.build/app/Cullhawk-<version>.zip` for download.
+It needs an Apple Developer Program membership; the one-time setup is at the top
+of the script.
+
 ## Checks
 
 **Rejects** make a frame unusable, and it is never picked:
