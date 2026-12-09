@@ -5,7 +5,7 @@ public enum Decision: String, Sendable, Codable {
     case pick
     /// Usable, but a better near-duplicate was picked.
     case alternate
-    /// Has an issue that makes it unusable.
+    /// Has a reject-level issue.
     case reject
 }
 
@@ -13,17 +13,36 @@ public struct CulledPhoto: Sendable, Encodable {
     public var analysis: PhotoAnalysis
     public var assessment: Assessment
     public var group: Int
+    /// 1-based position within its group, best first.
+    public var rank: Int
     public var decision: Decision
+    /// Why it got its decision, e.g. "rejected: eyes closed, soft focus on face".
+    public var reason: String
+}
+
+/// One moment: a run of near-duplicate frames.
+public struct PhotoGroup: Sendable, Encodable {
+    public var index: Int
+    /// Indices into `CullResult.photos`, best first. Rejects come last.
+    public var ranked: [Int]
 }
 
 public struct CullResult: Sendable, Encodable {
     public var settings: CullSettings
     /// In capture order.
     public var photos: [CulledPhoto]
-    public var groupCount: Int
+    /// In capture order.
+    public var groups: [PhotoGroup]
+
+    public var groupCount: Int { groups.count }
 
     public func count(_ decision: Decision) -> Int {
         photos.filter { $0.decision == decision }.count
+    }
+
+    /// Every frame, best of each moment first: groups in capture order, ranked within.
+    public var rankedPhotos: [CulledPhoto] {
+        groups.flatMap { $0.ranked.map { photos[$0] } }
     }
 }
 
@@ -104,22 +123,57 @@ public enum Culler {
         )
 
         var photos = ordered.map {
-            CulledPhoto(analysis: $0, assessment: Scoring.assess($0, settings: settings), group: 0, decision: .reject)
+            CulledPhoto(
+                analysis: $0, assessment: Scoring.assess($0, settings: settings),
+                group: 0, rank: 0, decision: .reject, reason: ""
+            )
         }
+        var photoGroups: [PhotoGroup] = []
         for (groupIndex, members) in groups.enumerated() {
-            let usable = members
-                .filter { photos[$0].assessment.issues.isEmpty }
-                .sorted { photos[$0].assessment.score > photos[$1].assessment.score }
-            let picks = Set(usable.prefix(settings.picksPerGroup))
-            for i in members {
+            let ranked = rank(members, photos.map(\.assessment), settings: settings)
+            let picks = Set(ranked.filter { photos[$0].assessment.isUsable }.prefix(settings.picksPerGroup))
+            for (position, i) in ranked.enumerated() {
                 photos[i].group = groupIndex
+                photos[i].rank = position + 1
                 if picks.contains(i) {
                     photos[i].decision = .pick
-                } else if photos[i].assessment.issues.isEmpty {
+                } else if photos[i].assessment.isUsable {
                     photos[i].decision = .alternate
                 }
             }
+            let decided = ranked.map { photos[$0] }
+            for i in ranked {
+                photos[i].reason = Explanation.reason(for: photos[i], in: decided)
+            }
+            photoGroups.append(PhotoGroup(index: groupIndex, ranked: ranked))
         }
-        return CullResult(settings: settings, photos: photos, groupCount: groups.count)
+        return CullResult(settings: settings, photos: photos, groups: photoGroups)
+    }
+
+    /// Orders a group best first: usable frames by score, then rejects by score.
+    /// Near-identical frames score within a point or two of each other, and
+    /// there the faces should decide, so among the frames within `tieMargin`
+    /// of the best, the one Vision rates highest for face quality goes first.
+    static func rank(_ members: [Int], _ assessments: [Assessment], settings: CullSettings) -> [Int] {
+        var ranked = members.sorted { a, b in
+            let (x, y) = (assessments[a], assessments[b])
+            if x.isUsable != y.isUsable { return x.isUsable }
+            if x.score != y.score { return x.score > y.score }
+            return a < b
+        }
+        guard let top = ranked.first, assessments[top].isUsable else { return ranked }
+
+        let contenders = ranked.prefix {
+            assessments[$0].isUsable && assessments[$0].score >= assessments[top].score - settings.tieMargin
+        }
+        func faces(_ i: Int) -> (Double, Double) {
+            (assessments[i].breakdown.faceQuality ?? 0, assessments[i].breakdown.eyes ?? 0)
+        }
+        // `max` keeps the first of equals, so without a face difference the top score stays first.
+        if let best = contenders.max(by: { faces($0) < faces($1) }), best != top {
+            ranked.removeAll { $0 == best }
+            ranked.insert(best, at: 0)
+        }
+        return ranked
     }
 }

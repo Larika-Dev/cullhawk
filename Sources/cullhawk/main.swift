@@ -1,11 +1,12 @@
 import CullhawkCore
 import Foundation
+import ImageIO
 
 let usage = """
     usage: cullhawk <folder> [options]
 
-    Scores every photo for blur, missed face focus, closed eyes and exposure,
-    groups near-duplicates and picks the best frame of each group.
+    Scores every photo for focus, motion blur, closed eyes, exposure, noise and
+    composition, groups near-duplicates and picks the best frame of each group.
 
     options:
       -r, --recursive        Include subfolders
@@ -14,11 +15,15 @@ let usage = """
       --embed                Also write XMP into JPEG/HEIC/TIFF/PNG/DNG files.
                              This rewrites the originals (pixels are untouched)
       --report <file>        Save the full analysis as JSON
+      --face-panels <dir>    Save a close-up of every face across each burst,
+                             one row per frame, best first
+      --settings <file>      Load threshold overrides from a JSON object
+      --print-settings       Print every setting with its default and exit
       --similarity <d>       Near-duplicate distance (default 0.6)
       --gap <seconds>        Longest gap inside a duplicate group (default 30)
       --eye-threshold <r>    Eye openness below which eyes count closed (default 0.2)
       --picks <n>            Picks per duplicate group (default 1)
-      -v, --verbose          List every photo, not just the summary
+      -v, --verbose          List every moment, best frame first, with reasons
       -h, --help             Show this help
 
     Lightroom: picks get 3–5 stars and a green label, alternates 1 star,
@@ -38,7 +43,10 @@ var writeXMP = false
 var embed = false
 var verbose = false
 var reportURL: URL?
-var settings = CullSettings()
+var panelsURL: URL?
+var settingsPath: String?
+/// Individual flags, applied on top of `--settings` whatever the order.
+var overrides: [(inout CullSettings) -> Void] = []
 
 @MainActor func value(after flag: String) -> String {
     guard !arguments.isEmpty else { fail("\(flag) needs a value") }
@@ -54,15 +62,31 @@ while !arguments.isEmpty {
     let arg = arguments.removeFirst()
     switch arg {
     case "-h", "--help": print(usage); exit(0)
+    case "--print-settings":
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        print(String(decoding: try encoder.encode(CullSettings()), as: UTF8.self))
+        exit(0)
+    case "--settings":
+        settingsPath = value(after: arg)
     case "-r", "--recursive": recursive = true
     case "--write-xmp": writeXMP = true
     case "--embed": embed = true
     case "-v", "--verbose": verbose = true
     case "--report": reportURL = URL(fileURLWithPath: value(after: arg))
-    case "--similarity": settings.duplicateDistance = number(after: arg)
-    case "--gap": settings.maxGapSeconds = number(after: arg)
-    case "--eye-threshold": settings.eyeClosedThreshold = number(after: arg)
-    case "--picks": settings.picksPerGroup = max(1, Int(number(after: arg)))
+    case "--face-panels": panelsURL = URL(fileURLWithPath: value(after: arg), isDirectory: true)
+    case "--similarity":
+        let n = number(after: arg)
+        overrides.append { $0.duplicateDistance = n }
+    case "--gap":
+        let n = number(after: arg)
+        overrides.append { $0.maxGapSeconds = n }
+    case "--eye-threshold":
+        let n = number(after: arg)
+        overrides.append { $0.eyeClosedThreshold = n }
+    case "--picks":
+        let n = max(1, Int(number(after: arg)))
+        overrides.append { $0.picksPerGroup = n }
     default:
         if arg.hasPrefix("-") { fail("unknown option \(arg)\n\n\(usage)") }
         guard folder == nil else { fail("only one folder at a time") }
@@ -72,6 +96,16 @@ while !arguments.isEmpty {
 
 guard let folder else { print(usage); exit(2) }
 if embed && !writeXMP { fail("--embed only makes sense with --write-xmp") }
+
+var settings = CullSettings()
+if let settingsPath {
+    do {
+        settings = try CullSettings.load(from: Data(contentsOf: URL(fileURLWithPath: settingsPath)))
+    } catch {
+        fail("cannot load settings from \(settingsPath): \(error)")
+    }
+}
+for apply in overrides { apply(&settings) }
 
 let urls: [URL]
 do {
@@ -89,16 +123,13 @@ FileHandle.standardError.write(Data("\n".utf8))
 let result = Culler.cull(analyses, settings: settings)
 
 if verbose {
-    for photo in result.photos {
-        let issues = photo.assessment.issues.map(\.rawValue).joined(separator: ", ")
-        let line = [
-            photo.decision.rawValue.padding(toLength: 9, withPad: " ", startingAt: 0),
-            String(format: "%5.1f", photo.assessment.score),
-            "g\(photo.group)".padding(toLength: 6, withPad: " ", startingAt: 0),
-            photo.analysis.url.lastPathComponent,
-            issues.isEmpty ? "" : "(\(issues))",
-        ]
-        print(line.joined(separator: " "))
+    for group in result.groups {
+        print("moment \(group.index + 1) (\(group.ranked.count) frame\(group.ranked.count == 1 ? "" : "s"))")
+        for index in group.ranked {
+            let photo = result.photos[index]
+            let name = photo.analysis.url.lastPathComponent
+            print("  \(String(format: "%5.1f", photo.assessment.score))  \(name.padding(toLength: max(name.count, 16), withPad: " ", startingAt: 0))  \(photo.reason)")
+        }
     }
     print()
 }
@@ -108,9 +139,14 @@ print("\(result.photos.count) photos in \(result.groupCount) groups, \(String(fo
 print("  picks:      \(result.count(.pick))")
 print("  alternates: \(result.count(.alternate))")
 print("  rejects:    \(result.count(.reject))")
-for issue in Issue.allCases {
-    let n = result.photos.filter { $0.assessment.issues.contains(issue) }.count
-    if n > 0 { print("    \(issue.rawValue): \(n)") }
+for severity in [Severity.reject, .warning] {
+    let counts = Issue.allCases.filter { $0.severity == severity }.compactMap { issue -> String? in
+        let n = result.photos.filter { $0.assessment.issues.contains(issue) }.count
+        return n > 0 ? "    \(issue.label): \(n)" : nil
+    }
+    guard !counts.isEmpty else { continue }
+    print(severity == .reject ? "reject reasons:" : "warnings (lower the score, can still be picked):")
+    counts.forEach { print($0) }
 }
 
 if writeXMP {
@@ -129,6 +165,26 @@ if writeXMP {
     }
     print("metadata: \(sidecars) sidecars, \(embedded) embedded, \(skipped) skipped, \(failed) failed")
     if skipped > 0 { print("  (non-RAW files are only written with --embed)") }
+}
+
+if let panelsURL {
+    do {
+        try FileManager.default.createDirectory(at: panelsURL, withIntermediateDirectories: true)
+        var written = 0
+        for group in result.groups where group.ranked.count > 1 {
+            guard let panel = try FacePanel.render(group, in: result) else { continue }
+            let url = panelsURL.appendingPathComponent(String(format: "moment-%04d.jpg", group.index + 1))
+            guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else {
+                fail("cannot write \(url.path)")
+            }
+            CGImageDestinationAddImage(destination, panel, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { fail("cannot write \(url.path)") }
+            written += 1
+        }
+        print("face panels: \(written) in \(panelsURL.path)")
+    } catch {
+        fail("cannot write face panels: \(error)")
+    }
 }
 
 if let reportURL {

@@ -10,14 +10,56 @@ public struct FaceResult: Sendable, Codable {
     /// Eye openness as a height/width ratio (about 0.3 open, under 0.2 closed).
     public var leftEyeOpenness: Double?
     public var rightEyeOpenness: Double?
-    /// Laplacian variance inside the face.
-    public var sharpness: Double
+    /// Head pose in degrees, when Vision reports it.
+    public var yaw: Double?
+    public var pitch: Double?
+    public var roll: Double?
+    /// Peak sharpness (noise removed) of the whole face.
+    public var faceSharpness: Double
+    /// Peak sharpness of the region around both eyes, where focus matters most.
+    public var eyeSharpness: Double?
+    public var exposure: ExposureStats
     /// Large enough to matter: not a guest in the background.
     public var isPrimary: Bool
+    /// The face runs into the edge of the frame.
+    public var touchesEdge: Bool
 
-    public var eyeOpenness: Double? {
+    public init(
+        boundingBox: CGRect,
+        captureQuality: Double? = nil,
+        leftEyeOpenness: Double? = nil,
+        rightEyeOpenness: Double? = nil,
+        yaw: Double? = nil,
+        pitch: Double? = nil,
+        roll: Double? = nil,
+        faceSharpness: Double,
+        eyeSharpness: Double? = nil,
+        exposure: ExposureStats,
+        isPrimary: Bool,
+        touchesEdge: Bool = false
+    ) {
+        self.boundingBox = boundingBox
+        self.captureQuality = captureQuality
+        self.leftEyeOpenness = leftEyeOpenness
+        self.rightEyeOpenness = rightEyeOpenness
+        self.yaw = yaw
+        self.pitch = pitch
+        self.roll = roll
+        self.faceSharpness = faceSharpness
+        self.eyeSharpness = eyeSharpness
+        self.exposure = exposure
+        self.isPrimary = isPrimary
+        self.touchesEdge = touchesEdge
+    }
+
+    /// The sharpness that decides whether focus landed: the eyes when found.
+    public var focusSharpness: Double { eyeSharpness ?? faceSharpness }
+
+    /// Eye openness for the face as a whole. Turned towards profile, the far
+    /// eye is foreshortened or hidden, so only the more open eye counts.
+    public func eyeOpenness(profileYaw: Double) -> Double? {
         switch (leftEyeOpenness, rightEyeOpenness) {
-        case let (l?, r?): (l + r) / 2
+        case let (l?, r?): abs(yaw ?? 0) >= profileYaw ? max(l, r) : (l + r) / 2
         case let (l?, nil): l
         case let (nil, r?): r
         case (nil, nil): nil
@@ -25,49 +67,124 @@ public struct FaceResult: Sendable, Codable {
     }
 }
 
+/// Apple's on-device aesthetics assessment (macOS 15 and later).
+public struct Aesthetics: Sendable, Codable, Equatable {
+    /// -1...1, higher is more pleasing.
+    public var overall: Double
+    /// A document, receipt, screenshot or similar rather than a photograph.
+    public var isUtility: Bool
+}
+
+public struct Horizon: Sendable, Codable, Equatable {
+    /// Tilt in degrees; positive is counter-clockwise.
+    public var angle: Double
+    public var confidence: Double
+}
+
 struct VisionResults {
     var faces: [FaceResult]
     var featurePrint: [Float]?
+    /// Main subject by objectness saliency; normalized, top-left origin.
+    var salientRegion: CGRect?
+    var horizon: Horizon?
+    var aesthetics: Aesthetics?
 }
 
 enum VisionAnalyzer {
-    /// Runs face landmarks, face capture quality and the image feature print on one frame.
-    static func analyze(_ image: CGImage, gray: GrayImage, settings: CullSettings) throws -> VisionResults {
+    static func analyze(
+        _ image: CGImage,
+        gray: GrayImage,
+        noiseSigma: Double,
+        settings: CullSettings
+    ) throws -> VisionResults {
         let handler = VNImageRequestHandler(cgImage: image, orientation: .up)
         let landmarksRequest = VNDetectFaceLandmarksRequest()
         let featurePrintRequest = VNGenerateImageFeaturePrintRequest()
         try handler.perform([landmarksRequest, featurePrintRequest])
 
+        // The rest are refinements: a failure in one shouldn't lose the photo.
+        let saliencyRequest = VNGenerateObjectnessBasedSaliencyImageRequest()
+        let horizonRequest = VNDetectHorizonRequest()
+        try? handler.perform([saliencyRequest])
+        try? handler.perform([horizonRequest])
+
         let observations = landmarksRequest.results ?? []
+        return VisionResults(
+            faces: faces(observations, handler: handler, image: image, gray: gray, noiseSigma: noiseSigma, settings: settings),
+            featurePrint: featurePrintRequest.results?.first.flatMap(floats),
+            salientRegion: salientRegion(saliencyRequest.results?.first),
+            horizon: horizonRequest.results?.first.map {
+                Horizon(angle: Double($0.angle) * 180 / .pi, confidence: Double($0.confidence))
+            },
+            aesthetics: aesthetics(handler)
+        )
+    }
+
+    private static func faces(
+        _ observations: [VNFaceObservation],
+        handler: VNImageRequestHandler,
+        image: CGImage,
+        gray: GrayImage,
+        noiseSigma: Double,
+        settings: CullSettings
+    ) -> [FaceResult] {
+        guard !observations.isEmpty else { return [] }
+
         var qualities: [Double?] = Array(repeating: nil, count: observations.count)
-        if !observations.isEmpty {
-            let qualityRequest = VNDetectFaceCaptureQualityRequest()
-            qualityRequest.inputFaceObservations = observations
-            if (try? handler.perform([qualityRequest])) != nil,
-               let results = qualityRequest.results, results.count == observations.count {
-                qualities = results.map { $0.faceCaptureQuality.map(Double.init) }
-            }
+        let qualityRequest = VNDetectFaceCaptureQualityRequest()
+        qualityRequest.inputFaceObservations = observations
+        if (try? handler.perform([qualityRequest])) != nil,
+           let results = qualityRequest.results, results.count == observations.count {
+            qualities = results.map { $0.faceCaptureQuality.map(Double.init) }
         }
 
         let imageSize = CGSize(width: image.width, height: image.height)
         let largestArea = observations.map { $0.boundingBox.width * $0.boundingBox.height }.max() ?? 0
+        let margin = settings.faceEdgeMargin
 
-        let faces = observations.enumerated().map { index, face -> FaceResult in
+        return observations.enumerated().map { index, face in
             let box = face.boundingBox
             let topLeftBox = CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
-            let area = box.width * box.height
-            let isPrimary = box.height >= settings.minFaceHeight && area >= largestArea * 0.25
+            let faceRect = PixelRect(normalized: topLeftBox, width: gray.width, height: gray.height)
+            let leftEye = face.landmarks?.leftEye?.pointsInImage(imageSize: imageSize)
+            let rightEye = face.landmarks?.rightEye?.pointsInImage(imageSize: imageSize)
+
             return FaceResult(
                 boundingBox: topLeftBox,
                 captureQuality: qualities[index],
-                leftEyeOpenness: face.landmarks?.leftEye.flatMap { eyeOpenness($0.pointsInImage(imageSize: imageSize)) },
-                rightEyeOpenness: face.landmarks?.rightEye.flatMap { eyeOpenness($0.pointsInImage(imageSize: imageSize)) },
-                sharpness: gray.laplacianVariance(in: pixelRect(topLeftBox, in: gray)),
-                isPrimary: isPrimary
+                leftEyeOpenness: leftEye.flatMap(eyeOpenness),
+                rightEyeOpenness: rightEye.flatMap(eyeOpenness),
+                yaw: degrees(face.yaw),
+                pitch: degrees(face.pitch),
+                roll: degrees(face.roll),
+                faceSharpness: gray.peakSharpness(in: faceRect, grid: 3, topFraction: 0.25, noiseSigma: noiseSigma),
+                eyeSharpness: eyeRegion(leftEye, rightEye, imageHeight: gray.height).map {
+                    gray.peakSharpness(in: $0, grid: 2, topFraction: 0.5, noiseSigma: noiseSigma)
+                },
+                exposure: gray.exposure(in: faceRect),
+                isPrimary: box.height >= settings.minFaceHeight && box.width * box.height >= largestArea * 0.25,
+                touchesEdge: box.minX < margin || box.minY < margin || box.maxX > 1 - margin || box.maxY > 1 - margin
             )
         }
+    }
 
-        return VisionResults(faces: faces, featurePrint: featurePrintRequest.results?.first.flatMap(floats))
+    /// A box around both eyes, padded to take in lashes and brows, in
+    /// top-left pixel coordinates. `points` are bottom-left image coordinates.
+    static func eyeRegion(_ left: [CGPoint]?, _ right: [CGPoint]?, imageHeight: Int) -> PixelRect? {
+        let points = (left ?? []) + (right ?? [])
+        guard
+            let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+            let minY = points.map(\.y).min(), let maxY = points.map(\.y).max(),
+            maxX > minX
+        else { return nil }
+        let pad = (maxX - minX) * 0.3
+        let top = Double(imageHeight) - (maxY + pad)
+        return PixelRect(
+            x: Int(minX - pad),
+            y: Int(top),
+            width: Int(maxX - minX + 2 * pad),
+            height: Int(maxY - minY + 2 * pad)
+        )
     }
 
     /// Eye openness from an eye contour: the height/width ratio of the ellipse
@@ -117,13 +234,23 @@ enum VisionAnalyzer {
         return Array(lower.dropLast() + upper.dropLast())
     }
 
-    private static func pixelRect(_ normalized: CGRect, in gray: GrayImage) -> PixelRect {
-        PixelRect(
-            x: Int(normalized.minX * Double(gray.width)),
-            y: Int(normalized.minY * Double(gray.height)),
-            width: Int(normalized.width * Double(gray.width)),
-            height: Int(normalized.height * Double(gray.height))
-        )
+    private static func salientRegion(_ observation: VNSaliencyImageObservation?) -> CGRect? {
+        let best = observation?.salientObjects?.max {
+            Double($0.confidence) * $0.boundingBox.width * $0.boundingBox.height
+                < Double($1.confidence) * $1.boundingBox.width * $1.boundingBox.height
+        }
+        return best.map { CGRect(x: $0.boundingBox.minX, y: 1 - $0.boundingBox.maxY, width: $0.boundingBox.width, height: $0.boundingBox.height) }
+    }
+
+    private static func aesthetics(_ handler: VNImageRequestHandler) -> Aesthetics? {
+        guard #available(macOS 15.0, *) else { return nil }
+        let request = VNCalculateImageAestheticsScoresRequest()
+        guard (try? handler.perform([request])) != nil, let result = request.results?.first else { return nil }
+        return Aesthetics(overall: Double(result.overallScore), isUtility: result.isUtility)
+    }
+
+    private static func degrees(_ radians: NSNumber?) -> Double? {
+        radians.map { $0.doubleValue * 180 / .pi }
     }
 
     private static func floats(_ observation: VNFeaturePrintObservation) -> [Float]? {
