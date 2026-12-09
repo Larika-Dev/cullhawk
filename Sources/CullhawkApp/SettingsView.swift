@@ -1,0 +1,103 @@
+import CullhawkCore
+import SwiftUI
+
+/// Plain-language controls over the thresholds. Changes re-cull instantly:
+/// nothing needs analysing again.
+struct SettingsView: View {
+    @Environment(CullSession.self) private var session
+    @AppStorage("autoAdvance") private var autoAdvance = true
+
+    var body: some View {
+        @Bindable var session = session
+        Form {
+            Section {
+                strictness("Focus", "How soft a frame can be before it’s rejected", value: focusStrictness)
+                strictness("Eyes", "How closed eyes can be before a frame is rejected", value: eyeStrictness)
+                strictness("Exposure", "How much clipping and darkness is tolerated", value: exposureStrictness)
+            } header: {
+                Text("Strictness")
+            } footer: {
+                Text("Stricter rejects more frames. Changes apply right away.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Moments") {
+                LabeledContent("Grouping") {
+                    HStack {
+                        Text("Loose").foregroundStyle(.secondary).font(.caption)
+                        Slider(value: grouping, in: 0...1)
+                        Text("Tight").foregroundStyle(.secondary).font(.caption)
+                    }
+                }
+                Stepper(value: $session.settings.maxGapSeconds, in: 5...300, step: 5) {
+                    LabeledContent("New moment after", value: "\(Int(session.settings.maxGapSeconds)) s pause")
+                }
+                Stepper(value: $session.settings.picksPerGroup, in: 1...5) {
+                    LabeledContent("Picks per moment", value: "\(session.settings.picksPerGroup)")
+                }
+            }
+
+            Section("Workflow") {
+                Toggle("Move to the next photo after marking one", isOn: $autoAdvance)
+            }
+
+            Section {
+                HStack {
+                    Spacer()
+                    Button("Restore Defaults") {
+                        withAnimation { session.settings = CullSettings() }
+                    }
+                    .disabled(session.settings == CullSettings())
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 500)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func strictness(_ title: String, _ help: String, value: Binding<Double>) -> some View {
+        LabeledContent {
+            HStack {
+                Text("Relaxed").foregroundStyle(.secondary).font(.caption)
+                Slider(value: value, in: 0...1)
+                Text("Strict").foregroundStyle(.secondary).font(.caption)
+            }
+        } label: {
+            Text(title)
+            Text(help)
+        }
+    }
+
+    /// A 0...1 control that moves several thresholds together, each from its
+    /// relaxed value to its strict one (which may be smaller). 0.5 is the
+    /// shipped default for each.
+    private func scaled(_ keyPaths: [(WritableKeyPath<CullSettings, Double>, from: Double, to: Double)]) -> Binding<Double> {
+        Binding {
+            let (keyPath, from, to) = keyPaths[0]
+            return min(1, max(0, (session.settings[keyPath: keyPath] - from) / (to - from)))
+        } set: { t in
+            var settings = session.settings
+            for (keyPath, from, to) in keyPaths {
+                settings[keyPath: keyPath] = from + t * (to - from)
+            }
+            session.settings = settings
+        }
+    }
+
+    private var focusStrictness: Binding<Double> {
+        scaled([(\.blurRejectScore, 0.1, 0.4), (\.subjectBlurScore, 0.15, 0.45), (\.softWarningScore, 0.3, 0.6)])
+    }
+
+    private var eyeStrictness: Binding<Double> {
+        scaled([(\.eyeClosedThreshold, 0.14, 0.26), (\.eyeHalfClosedThreshold, 0.2, 0.3)])
+    }
+
+    private var exposureStrictness: Binding<Double> {
+        scaled([(\.highlightRejectClipping, 0.4, 0.1), (\.highlightWarningClipping, 0.08, 0.02), (\.shadowRejectClipping, 0.7, 0.3)])
+    }
+
+    private var grouping: Binding<Double> {
+        scaled([(\.duplicateDistance, 0.85, 0.35)])
+    }
+}

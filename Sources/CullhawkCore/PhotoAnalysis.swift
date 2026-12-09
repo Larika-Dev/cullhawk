@@ -1,8 +1,14 @@
 import CoreGraphics
 import Foundation
 
+extension CodingUserInfoKey {
+    /// Set to `true` to leave feature prints out when encoding `PhotoAnalysis`,
+    /// as reports should: they're only useful for grouping and are large.
+    public static let omitFeaturePrints = CodingUserInfoKey(rawValue: "cullhawk.omitFeaturePrints")!
+}
+
 /// Raw measurements for one photo. Judgements live in `Scoring`.
-public struct PhotoAnalysis: Sendable, Encodable {
+public struct PhotoAnalysis: Sendable, Codable {
     public var url: URL
     public var captureDate: Date?
     /// Peak sharpness (noise removed) of the most detailed part of the frame.
@@ -19,7 +25,7 @@ public struct PhotoAnalysis: Sendable, Encodable {
     public var faces: [FaceResult]
     public var horizon: Horizon?
     public var aesthetics: Aesthetics?
-    /// Vision image feature print, used to find near-duplicates. Not written to reports.
+    /// Vision image feature print, used to find near-duplicates.
     public var featurePrint: [Float]?
     /// Set when the photo could not be analysed.
     public var error: String?
@@ -65,7 +71,26 @@ public struct PhotoAnalysis: Sendable, Encodable {
 
     private enum CodingKeys: String, CodingKey {
         case url, captureDate, peakSharpness, subjectSharpness, subjectRegion, noiseSigma
-        case gradientCoherence, exposure, faces, horizon, aesthetics, error
+        case gradientCoherence, exposure, faces, horizon, aesthetics, featurePrint, error
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(url, forKey: .url)
+        try c.encodeIfPresent(captureDate, forKey: .captureDate)
+        try c.encode(peakSharpness, forKey: .peakSharpness)
+        try c.encodeIfPresent(subjectSharpness, forKey: .subjectSharpness)
+        try c.encodeIfPresent(subjectRegion, forKey: .subjectRegion)
+        try c.encode(noiseSigma, forKey: .noiseSigma)
+        try c.encode(gradientCoherence, forKey: .gradientCoherence)
+        try c.encode(exposure, forKey: .exposure)
+        try c.encode(faces, forKey: .faces)
+        try c.encodeIfPresent(horizon, forKey: .horizon)
+        try c.encodeIfPresent(aesthetics, forKey: .aesthetics)
+        if encoder.userInfo[.omitFeaturePrints] as? Bool != true {
+            try c.encodeIfPresent(featurePrint, forKey: .featurePrint)
+        }
+        try c.encodeIfPresent(error, forKey: .error)
     }
 }
 

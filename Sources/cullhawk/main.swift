@@ -116,7 +116,7 @@ do {
 guard !urls.isEmpty else { fail("no photos found in \(folder.path)") }
 
 let started = Date()
-let analyses = await Culler.analyze(urls, settings: settings) { done, total in
+let analyses = await Culler.analyze(urls, settings: settings) { done, total, _ in
     FileHandle.standardError.write(Data("\ranalysing \(done)/\(total)".utf8))
 }
 FileHandle.standardError.write(Data("\n".utf8))
@@ -191,6 +191,7 @@ if let reportURL {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     encoder.dateEncodingStrategy = .iso8601
+    encoder.userInfo[.omitFeaturePrints] = true
     do {
         try encoder.encode(result).write(to: reportURL, options: .atomic)
         print("report: \(reportURL.path)")

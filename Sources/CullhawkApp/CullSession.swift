@@ -1,0 +1,454 @@
+import AppKit
+import CryptoKit
+import CullhawkCore
+import Observation
+import SwiftUI
+
+enum PhotoFilter: Hashable {
+    case all
+    case decision(Decision)
+    case issue(Issue)
+}
+
+enum BrowserLayout: String, CaseIterable, Identifiable {
+    case moments, grid
+    var id: Self { self }
+    var title: String { self == .moments ? "Moments" : "Grid" }
+    var symbol: String { self == .moments ? "rectangle.stack" : "square.grid.3x3" }
+}
+
+/// A run of near-duplicates as shown: only the frames that pass the filter, best first.
+struct Moment: Identifiable, Equatable {
+    let id: Int
+    let photos: [CulledPhoto.ID]
+    let frameCount: Int
+    let date: Date?
+}
+
+struct ExportSummary {
+    var sidecars = 0
+    var embedded = 0
+    var skipped = 0
+    var failures: [String] = []
+}
+
+/// Everything about the open shoot. One per window.
+@MainActor @Observable
+final class CullSession {
+    enum Phase: Equatable { case welcome, analyzing, culling }
+
+    private(set) var phase: Phase = .welcome
+    private(set) var folder: URL?
+    var errorMessage: String?
+
+    // MARK: Analysis progress
+
+    private(set) var progressDone = 0
+    private(set) var progressTotal = 0
+    private(set) var rememberedCount = 0
+    private(set) var analysisStarted = Date()
+    /// The most recently finished photos, newest first, for the live mosaic.
+    private(set) var recentlyFinished: [URL] = []
+
+    // MARK: Results
+
+    private var analyses: [PhotoAnalysis] = []
+    private(set) var result: CullResult?
+    private var photoIndex: [URL: Int] = [:]
+    /// The photographer's own calls, which win over Cullhawk's.
+    private(set) var overrides: [URL: Decision] = [:]
+
+    var settings: CullSettings {
+        didSet {
+            guard settings != oldValue else { return }
+            Preferences.settings = settings
+            withAnimation(Theme.smooth) { recull() }
+        }
+    }
+
+    // MARK: View state
+
+    var filter: PhotoFilter = .all { didSet { withAnimation(Theme.snappy) { rebuild() } } }
+    var layout: BrowserLayout = .moments
+    var selection: URL?
+    var isLoupePresented = false
+    var isInspectorPresented = true
+    var isExportPresented = false
+    var showsFaceBoxes = false
+    var zoomsToFaces = false
+
+    private(set) var moments: [Moment] = []
+    /// Visible photos in browsing order.
+    private(set) var visible: [URL] = []
+    private(set) var decisionCounts: [Decision: Int] = [:]
+    private(set) var issueCounts: [Issue: Int] = [:]
+
+    private(set) var recentFolders: [URL] = Preferences.recentFolders
+
+    @ObservationIgnored weak var undoManager: UndoManager?
+    @ObservationIgnored private var analysisTask: Task<Void, Never>?
+
+    init() {
+        settings = Preferences.settings
+    }
+
+    // MARK: - Opening
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Cull"
+        panel.message = "Choose a folder of photos to cull"
+        if panel.runModal() == .OK, let url = panel.url { open(url) }
+    }
+
+    func open(_ folder: URL) {
+        let urls: [URL]
+        do {
+            urls = try Culler.findPhotos(in: folder, recursive: true)
+        } catch {
+            errorMessage = "Cullhawk couldn't read “\(folder.lastPathComponent)”. \(error.localizedDescription)"
+            return
+        }
+        guard !urls.isEmpty else {
+            errorMessage = "There are no photos in “\(folder.lastPathComponent)”."
+            return
+        }
+
+        analysisTask?.cancel()
+        self.folder = folder
+        addRecent(folder)
+        overrides = DecisionStore.load(folder: folder)
+        result = nil
+        selection = nil
+        filter = .all
+        isLoupePresented = false
+        progressTotal = urls.count
+        progressDone = 0
+        rememberedCount = 0
+        recentlyFinished = []
+        analysisStarted = Date()
+        withAnimation(Theme.smooth) { phase = .analyzing }
+
+        let settings = settings
+        analysisTask = Task { [weak self] in
+            let cache = AnalysisCache.standard
+            let remembered = await Task.detached { cache.load(folder: folder, urls: urls, settings: settings) }.value
+            guard let self, !Task.isCancelled else { return }
+            self.rememberedCount = remembered.count
+            self.progressDone = remembered.count
+            self.analysisStarted = Date()
+
+            let pending = urls.filter { remembered[$0] == nil }
+            let fresh = await Culler.analyze(pending, settings: settings) { _, _, finished in
+                Task { @MainActor [weak self] in self?.didAnalyze(finished) }
+            }
+            guard !Task.isCancelled else { return }
+
+            let all = urls.compactMap { remembered[$0] } + fresh
+            Task.detached(priority: .utility) { try? cache.save(folder: folder, analyses: all, settings: settings) }
+            self.analyses = all
+            self.recull()
+            self.selection = self.visible.first
+            withAnimation(Theme.smooth) { self.phase = .culling }
+        }
+    }
+
+    private func didAnalyze(_ analysis: PhotoAnalysis) {
+        guard phase == .analyzing else { return }
+        progressDone += 1
+        if analysis.error == nil {
+            recentlyFinished.insert(analysis.url, at: 0)
+            if recentlyFinished.count > 24 { recentlyFinished.removeLast() }
+        }
+    }
+
+    func cancelAnalysis() {
+        analysisTask?.cancel()
+        analysisTask = nil
+        withAnimation(Theme.smooth) { phase = .welcome }
+    }
+
+    func closeShoot() {
+        cancelAnalysis()
+        result = nil
+        analyses = []
+        folder = nil
+    }
+
+    /// Forgets the cached analysis and measures every photo again.
+    func reanalyze() {
+        guard let folder else { return }
+        AnalysisCache.standard.remove(folder: folder)
+        open(folder)
+    }
+
+    private func addRecent(_ folder: URL) {
+        recentFolders.removeAll { $0.standardizedFileURL == folder.standardizedFileURL }
+        recentFolders.insert(folder, at: 0)
+        recentFolders = Array(recentFolders.prefix(8))
+        Preferences.recentFolders = recentFolders
+    }
+
+    func forgetRecent(_ folder: URL) {
+        recentFolders.removeAll { $0 == folder }
+        Preferences.recentFolders = recentFolders
+    }
+
+    // MARK: - Culling
+
+    private func recull() {
+        guard !analyses.isEmpty else { return }
+        let culled = Culler.cull(analyses, settings: settings)
+        result = culled
+        photoIndex = Dictionary(uniqueKeysWithValues: culled.photos.enumerated().map { ($1.id, $0) })
+        rebuild()
+    }
+
+    /// Recomputes what's shown after the result, filter or a decision changes.
+    private func rebuild() {
+        guard let result else {
+            moments = []
+            visible = []
+            return
+        }
+        var decisions: [Decision: Int] = [:]
+        var issues: [Issue: Int] = [:]
+        for photo in result.photos {
+            decisions[decision(for: photo), default: 0] += 1
+            for issue in photo.assessment.issues { issues[issue, default: 0] += 1 }
+        }
+        decisionCounts = decisions
+        issueCounts = issues
+
+        moments = result.groups.compactMap { group in
+            let photos = group.ranked.map { result.photos[$0] }.filter(matchesFilter)
+            guard !photos.isEmpty else { return nil }
+            return Moment(
+                id: group.index,
+                photos: photos.map(\.id),
+                frameCount: group.ranked.count,
+                date: result.photos[group.ranked[0]].analysis.captureDate
+            )
+        }
+        visible = moments.flatMap(\.photos)
+    }
+
+    private func matchesFilter(_ photo: CulledPhoto) -> Bool {
+        switch filter {
+        case .all: true
+        case .decision(let d): decision(for: photo) == d
+        case .issue(let issue): photo.assessment.issues.contains(issue)
+        }
+    }
+
+    func photo(_ url: URL) -> CulledPhoto? {
+        guard let result, let index = photoIndex[url] else { return nil }
+        return result.photos[index]
+    }
+
+    var selectedPhoto: CulledPhoto? { selection.flatMap(photo) }
+
+    func decision(for photo: CulledPhoto) -> Decision {
+        overrides[photo.id] ?? photo.decision
+    }
+
+    func isOverridden(_ photo: CulledPhoto) -> Bool {
+        overrides[photo.id].map { $0 != photo.decision } ?? false
+    }
+
+    /// All frames of the moment `url` belongs to, best first, ignoring the filter.
+    func momentPhotos(containing url: URL) -> [CulledPhoto] {
+        guard let result, let photo = photo(url) else { return [] }
+        return result.groups[photo.group].ranked.map { result.photos[$0] }
+    }
+
+    var count: Int { result?.photos.count ?? 0 }
+
+    func count(for filter: PhotoFilter) -> Int {
+        switch filter {
+        case .all: count
+        case .decision(let d): decisionCounts[d] ?? 0
+        case .issue(let issue): issueCounts[issue] ?? 0
+        }
+    }
+
+    /// Sets the decision for the selected photo, undoably, then moves on if
+    /// the photographer likes to work that way.
+    func decide(_ decision: Decision, advance: Bool = Preferences.autoAdvance) {
+        guard let url = selection else { return }
+        let next = advance ? neighbour(of: url, offset: 1) : nil
+        setDecisions([url: decision])
+        if let next { select(next) }
+    }
+
+    /// Hands the selected photo back to Cullhawk's own call.
+    func resetDecision() {
+        guard let url = selection, let photo = photo(url) else { return }
+        setDecisions([url: photo.decision])
+    }
+
+    private func setDecisions(_ changes: [URL: Decision]) {
+        var previous: [URL: Decision] = [:]
+        for (url, decision) in changes {
+            guard let photo = photo(url) else { continue }
+            previous[url] = self.decision(for: photo)
+            overrides[url] = decision == photo.decision ? nil : decision
+        }
+        undoManager?.registerUndo(withTarget: self) { session in
+            MainActor.assumeIsolated { session.setDecisions(previous) }
+        }
+        undoManager?.setActionName(changes.count == 1 ? "Decision" : "Decisions")
+        withAnimation(Theme.snappy) { rebuild() }
+        if let folder { DecisionStore.save(overrides, folder: folder) }
+    }
+
+    // MARK: - Navigation
+
+    func select(_ url: URL?) {
+        withAnimation(Theme.snappy) { selection = url }
+    }
+
+    private func neighbour(of url: URL, offset: Int) -> URL? {
+        guard let index = visible.firstIndex(of: url) else { return visible.first }
+        let target = index + offset
+        return visible.indices.contains(target) ? visible[target] : nil
+    }
+
+    func selectNext() {
+        guard let url = selection else { return select(visible.first) }
+        if let next = neighbour(of: url, offset: 1) { select(next) }
+    }
+
+    func selectPrevious() {
+        guard let url = selection else { return select(visible.first) }
+        if let previous = neighbour(of: url, offset: -1) { select(previous) }
+    }
+
+    func selectNextMoment() { jumpMoment(by: 1) }
+    func selectPreviousMoment() { jumpMoment(by: -1) }
+
+    private func jumpMoment(by offset: Int) {
+        guard let url = selection, let current = moments.firstIndex(where: { $0.photos.contains(url) }) else {
+            return select(moments.first?.photos.first)
+        }
+        let target = current + offset
+        if moments.indices.contains(target) { select(moments[target].photos.first) }
+    }
+
+    // MARK: - Hand-off
+
+    /// Writes ratings and labels for Lightroom with the photographer's decisions applied.
+    func exportToLightroom(embed: Bool) async -> ExportSummary {
+        guard let result else { return ExportSummary() }
+        let photos = result.photos.filter { $0.analysis.error == nil }.map { photo -> CulledPhoto in
+            var decided = photo
+            decided.decision = decision(for: photo)
+            return decided
+        }
+        return await Task.detached(priority: .userInitiated) {
+            var summary = ExportSummary()
+            for photo in photos {
+                do {
+                    switch try MetadataWriter.write(photo, embed: embed) {
+                    case .sidecar: summary.sidecars += 1
+                    case .embedded: summary.embedded += 1
+                    case .skipped: summary.skipped += 1
+                    }
+                } catch {
+                    summary.failures.append(String(describing: error))
+                }
+            }
+            return summary
+        }.value
+    }
+
+    /// Copies every pick (and its sidecar, if any) into a folder the photographer chooses.
+    func copyPicks() {
+        guard let result else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Copy Picks Here"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+
+        let picks = result.photos.filter { decision(for: $0) == .pick }.map(\.id)
+        Task.detached(priority: .userInitiated) {
+            let fm = FileManager.default
+            var failed = 0
+            for url in picks {
+                let sidecar = url.deletingPathExtension().appendingPathExtension("xmp")
+                for file in [url, sidecar] where fm.fileExists(atPath: file.path) {
+                    let target = destination.appendingPathComponent(file.lastPathComponent)
+                    guard !fm.fileExists(atPath: target.path) else { continue }
+                    do { try fm.copyItem(at: file, to: target) } catch { failed += 1 }
+                }
+            }
+            await MainActor.run {
+                if failed > 0 {
+                    self.errorMessage = "\(failed) file\(failed == 1 ? "" : "s") couldn't be copied."
+                } else {
+                    NSWorkspace.shared.activateFileViewerSelecting([destination])
+                }
+            }
+        }
+    }
+
+    func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+}
+
+// MARK: - Persistence
+
+enum Preferences {
+    private static var defaults: UserDefaults { .standard }
+
+    static var settings: CullSettings {
+        get { defaults.data(forKey: "settings").flatMap { try? CullSettings.load(from: $0) } ?? CullSettings() }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "settings") }
+    }
+
+    static var recentFolders: [URL] {
+        get {
+            (defaults.stringArray(forKey: "recentFolders") ?? [])
+                .map { URL(fileURLWithPath: $0, isDirectory: true) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
+        set { defaults.set(newValue.map(\.path), forKey: "recentFolders") }
+    }
+
+    static var autoAdvance: Bool {
+        defaults.object(forKey: "autoAdvance") as? Bool ?? true
+    }
+}
+
+/// The photographer's decisions, kept per shoot so they survive relaunching.
+enum DecisionStore {
+    private static var directory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Cullhawk/Decisions", isDirectory: true)
+    }
+
+    private static func file(for folder: URL) -> URL {
+        let digest = SHA256.hash(data: Data(folder.standardizedFileURL.path.utf8))
+        return directory.appendingPathComponent(digest.prefix(16).map { String(format: "%02x", $0) }.joined() + ".json")
+    }
+
+    static func load(folder: URL) -> [URL: Decision] {
+        guard
+            let data = try? Data(contentsOf: file(for: folder)),
+            let stored = try? JSONDecoder().decode([String: Decision].self, from: data)
+        else { return [:] }
+        return Dictionary(uniqueKeysWithValues: stored.map { (URL(fileURLWithPath: $0), $1) })
+    }
+
+    static func save(_ overrides: [URL: Decision], folder: URL) {
+        let stored = Dictionary(uniqueKeysWithValues: overrides.map { ($0.path, $1) })
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(stored).write(to: file(for: folder), options: .atomic)
+    }
+}

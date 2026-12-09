@@ -10,10 +10,14 @@ let package = Package(
     products: [
         .library(name: "CullhawkCore", targets: ["CullhawkCore"]),
         .executable(name: "cullhawk", targets: ["cullhawk"]),
+        // Named apart from the CLI: the two binaries share a folder on a
+        // case-insensitive disk. scripts/build-app.sh bundles it as Cullhawk.app.
+        .executable(name: "CullhawkApp", targets: ["CullhawkApp"]),
     ],
     targets: [
         .target(name: "CullhawkCore"),
         .executableTarget(name: "cullhawk", dependencies: ["CullhawkCore"]),
+        .executableTarget(name: "CullhawkApp", dependencies: ["CullhawkCore"]),
         .testTarget(name: "CullhawkCoreTests", dependencies: ["CullhawkCore"]),
     ]
 )

@@ -1,0 +1,159 @@
+import AppKit
+import CullhawkCore
+import SwiftUI
+
+@main
+struct CullhawkApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    @State private var session = CullSession()
+
+    var body: some Scene {
+        Window("Cullhawk", id: "main") {
+            RootView()
+                .environment(session)
+                .frame(minWidth: 980, minHeight: 620)
+                .tint(Theme.accent)
+                .onAppear {
+                    appDelegate.open = { session.open($0) }
+                    #if DEBUG
+                    DebugDriver.run(session: session)
+                    #endif
+                }
+        }
+        .defaultSize(width: 1360, height: 860)
+        .windowToolbarStyle(.unified)
+        .commands { CullhawkCommands(session: session) }
+
+        Settings {
+            SettingsView()
+                .environment(session)
+                .tint(Theme.accent)
+        }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Opens a shoot. Folders that arrive before the window is up wait for it.
+    var open: ((URL) -> Void)? {
+        didSet {
+            guard let open else { return }
+            pending.forEach(open)
+            pending = []
+        }
+    }
+    private var pending: [URL] = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Run from `swift run` there's no bundle to say this is a regular app.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+    }
+
+    /// A folder dropped on the Dock icon or opened with `open -a Cullhawk`.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let folder = urls.first(where: \.hasDirectoryPath) else { return }
+        if let open { open(folder) } else { pending.append(folder) }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+struct CullhawkCommands: Commands {
+    let session: CullSession
+
+    private var culling: Bool { session.phase == .culling && !session.isExportPresented }
+    private var hasSelection: Bool { culling && session.selection != nil }
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open Shoot…") { session.chooseFolder() }
+                .keyboardShortcut("o")
+            Menu("Open Recent") {
+                ForEach(session.recentFolders, id: \.self) { folder in
+                    Button(folder.lastPathComponent) { session.open(folder) }
+                }
+            }
+            .disabled(session.recentFolders.isEmpty)
+            Divider()
+            Button("Close Shoot") { session.closeShoot() }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+                .disabled(session.phase == .welcome)
+        }
+
+        CommandGroup(after: .saveItem) {
+            Button("Export to Lightroom…") { session.isExportPresented = true }
+                .keyboardShortcut("e")
+                .disabled(!culling)
+            Button("Copy Picks to Folder…") { session.copyPicks() }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(!culling)
+            Divider()
+            Button("Analyse Again") { session.reanalyze() }
+                .disabled(!culling)
+        }
+
+        CommandMenu("Cull") {
+            ForEach([Decision.pick, .alternate, .reject], id: \.self) { decision in
+                Button("Mark as \(decision.title)") { session.decide(decision) }
+                    .keyboardShortcut(decision.key, modifiers: [])
+                    .disabled(!hasSelection)
+            }
+            Button("Use Cullhawk’s Suggestion") { session.resetDecision() }
+                .keyboardShortcut("r", modifiers: [])
+                .disabled(!hasSelection)
+            Divider()
+            Button("Next Photo") { session.selectNext() }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+                .disabled(!culling)
+            Button("Previous Photo") { session.selectPrevious() }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+                .disabled(!culling)
+            Button("Next Moment") { session.selectNextMoment() }
+                .keyboardShortcut(.downArrow, modifiers: [])
+                .disabled(!culling)
+            Button("Previous Moment") { session.selectPreviousMoment() }
+                .keyboardShortcut(.upArrow, modifiers: [])
+                .disabled(!culling)
+            Divider()
+            Button(session.isLoupePresented ? "Close Loupe" : "Open in Loupe") {
+                withAnimation(Theme.bouncy) { session.isLoupePresented.toggle() }
+            }
+            .keyboardShortcut(.space, modifiers: [])
+            .disabled(!hasSelection)
+            Button(session.zoomsToFaces ? "Show Whole Frame" : "Zoom to Faces") {
+                withAnimation(Theme.bouncy) {
+                    session.zoomsToFaces.toggle()
+                    if session.zoomsToFaces { session.isLoupePresented = true }
+                }
+            }
+            .keyboardShortcut("z", modifiers: [])
+            .disabled(!hasSelection)
+            Button(session.showsFaceBoxes ? "Hide Face Boxes" : "Show Face Boxes") {
+                withAnimation(Theme.snappy) { session.showsFaceBoxes.toggle() }
+            }
+            .keyboardShortcut("f", modifiers: [])
+            .disabled(!culling)
+        }
+
+        CommandGroup(before: .sidebar) {
+            ForEach(Array(BrowserLayout.allCases.enumerated()), id: \.element) { index, layout in
+                Button("View as \(layout.title)") {
+                    withAnimation(Theme.smooth) { session.layout = layout }
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                .disabled(!culling)
+            }
+            Button(session.isInspectorPresented ? "Hide Inspector" : "Show Inspector") {
+                withAnimation(Theme.smooth) { session.isInspectorPresented.toggle() }
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .disabled(!culling)
+            Divider()
+            Button("Show All Photos") { session.filter = .all }
+                .keyboardShortcut("0")
+                .disabled(!culling)
+            Divider()
+        }
+    }
+}

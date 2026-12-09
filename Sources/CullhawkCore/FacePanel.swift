@@ -88,7 +88,7 @@ public enum FacePanel {
     }
 
     /// The face box padded to a square that takes in hair and chin.
-    static func crop(_ box: CGRect, from image: CGImage) -> CGImage? {
+    public static func crop(_ box: CGRect, from image: CGImage) -> CGImage? {
         let w = Double(image.width), h = Double(image.height)
         let side = max(box.width * w, box.height * h) * 1.4
         let rect = CGRect(x: box.midX * w - side / 2, y: box.midY * h - side / 2, width: side, height: side)

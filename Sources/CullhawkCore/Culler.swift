@@ -9,7 +9,7 @@ public enum Decision: String, Sendable, Codable {
     case reject
 }
 
-public struct CulledPhoto: Sendable, Encodable {
+public struct CulledPhoto: Sendable, Encodable, Identifiable {
     public var analysis: PhotoAnalysis
     public var assessment: Assessment
     public var group: Int
@@ -18,6 +18,8 @@ public struct CulledPhoto: Sendable, Encodable {
     public var decision: Decision
     /// Why it got its decision, e.g. "rejected: eyes closed, soft focus on face".
     public var reason: String
+
+    public var id: URL { analysis.url }
 }
 
 /// One moment: a run of near-duplicate frames.
@@ -77,28 +79,43 @@ public enum Culler {
     }
 
     /// Analyses photos in parallel. Results come back in the order of `urls`.
+    /// `progress` hears about each photo as it finishes. On cancellation, no
+    /// new photos are started and only the finished ones are returned.
     public static func analyze(
         _ urls: [URL],
         settings: CullSettings,
-        progress: @Sendable (_ done: Int, _ total: Int) -> Void = { _, _ in }
+        progress: @Sendable (_ done: Int, _ total: Int, _ finished: PhotoAnalysis) -> Void = { _, _, _ in }
     ) async -> [PhotoAnalysis] {
         let limit = max(2, ProcessInfo.processInfo.activeProcessorCount)
+        let queue = OperationQueue()
+        queue.name = "Cullhawk analysis"
+        queue.maxConcurrentOperationCount = limit
+        queue.qualityOfService = .userInitiated
+        // Vision blocks its calling thread while it waits on its own internal
+        // work. On Swift's small shared thread pool that starves everything
+        // else and can deadlock, so the analysis runs on its own threads and
+        // the tasks here only wait for it.
+        @Sendable func analyzeOffPool(_ url: URL) async -> PhotoAnalysis {
+            await withCheckedContinuation { continuation in
+                queue.addOperation { continuation.resume(returning: PhotoAnalyzer.analyze(url, settings: settings)) }
+            }
+        }
         return await withTaskGroup(of: (Int, PhotoAnalysis).self) { group in
             var results = [PhotoAnalysis?](repeating: nil, count: urls.count)
             var next = 0
             while next < min(limit, urls.count) {
                 let i = next
-                group.addTask { (i, PhotoAnalyzer.analyze(urls[i], settings: settings)) }
+                group.addTask { (i, await analyzeOffPool(urls[i])) }
                 next += 1
             }
             var done = 0
             for await (i, analysis) in group {
                 results[i] = analysis
                 done += 1
-                progress(done, urls.count)
-                if next < urls.count {
+                progress(done, urls.count, analysis)
+                if next < urls.count, !Task.isCancelled {
                     let j = next
-                    group.addTask { (j, PhotoAnalyzer.analyze(urls[j], settings: settings)) }
+                    group.addTask { (j, await analyzeOffPool(urls[j])) }
                     next += 1
                 }
             }

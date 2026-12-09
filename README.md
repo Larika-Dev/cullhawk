@@ -6,6 +6,40 @@ every moment best-first, says why each frame got its decision, and hands the
 result to Lightroom. Everything runs on the Mac, so there's no cap on shoots or
 photos.
 
+## The Mac app
+
+![Welcome screen](docs/screenshots/welcome.png)
+
+```sh
+scripts/build-app.sh --open     # builds .build/app/Cullhawk.app
+```
+
+Drop a shoot folder on the window (or the Dock icon). Cullhawk analyses it with a
+live progress view, then shows every **moment** with its frames ranked best-first.
+Analyses are cached, so reopening a shoot is instant. Your own decisions are kept
+per shoot and survive relaunching.
+
+| Key | Action |
+| --- | --- |
+| P / U / X | Mark as pick / alternate / reject (then move to the next photo) |
+| R | Go back to Cullhawk's suggestion |
+| ← → | Previous / next photo |
+| ↑ ↓ | Previous / next moment |
+| Space | Open or close the loupe |
+| Z | Zoom the loupe to the faces, to compare eyes across a burst |
+| F | Show face boxes with eye and focus readings |
+| ⌘1 / ⌘2 | Moments / grid |
+| ⌘E | Export ratings and labels to Lightroom |
+| ⇧⌘E | Copy picks to a folder |
+| ⌘Z | Undo any decision |
+
+The sidebar filters by decision or by reason ("eyes closed", "motion blur"…). The
+inspector shows the reason, the score breakdown, each face close up, and the raw
+measurements. Strictness for focus, eyes, exposure and grouping is adjustable in
+Settings (⌘,) and re-culls instantly, with no re-analysis.
+
+![Export to Lightroom](docs/screenshots/export.png)
+
 ## Checks
 
 **Rejects** make a frame unusable, and it is never picked:
@@ -101,8 +135,12 @@ scripts/test.sh
 ```
 
 `CullhawkCore` holds all the analysis, scoring, grouping, ranking and face-panel
-logic, with no I/O beyond reading photos and writing metadata, so an app can be
-built on it. `cullhawk` is a thin command line over it.
+logic. `cullhawk` (the command line) and `CullhawkApp` (the SwiftUI Mac app) are
+thin layers over it.
+
+Debug builds of the app can be driven by a script that snapshots its windows,
+for reviewing the UI without screen-recording permission. See
+`Sources/CullhawkApp/DebugDriver.swift`.
 
 ## Dependencies and licensing
 
