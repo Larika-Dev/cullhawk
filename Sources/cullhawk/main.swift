@@ -25,7 +25,7 @@ let usage = """
       --for <app>            lightroom (also Capture One), bridge or
                              photo-mechanic (default lightroom)
       --tone                 With --write-xmp, add an exposure fix and auto
-                             white balance (never over your own edits)
+                             white balance (never over edits saved to the files)
       --style <name>         With --write-xmp, add a Cullhawk style: clean,
                              warm-glow, soft-film, crisp or classic-mono
       --install-styles       Save the styles as Lightroom and Camera Raw presets
@@ -57,7 +57,10 @@ let usage = """
 
     Lightroom: picks get 3–5 stars and a green label, alternates 1 star,
     rejects 0 stars and a red label. For photos already in a catalog, use
-    Metadata > Read Metadata from Files.
+    Metadata > Read Metadata from Files. With --frame, --headshot, --tone or
+    --style, that replaces Lightroom's own edits for those photos, so first
+    use Metadata > Save Metadata to Files, which lets Cullhawk see your edits
+    and leave them alone.
     """
 
 func fail(_ message: String) -> Never {
@@ -84,6 +87,8 @@ var style: Style?
 var masksURL: URL?
 var maskKind = SubjectMask.Kind.people
 var listPeople = false
+/// Applied first, so the --settings file and other flags can still adjust it.
+var shootType: ShootType?
 /// Individual flags, applied on top of `--settings` whatever the order.
 var overrides: [(inout CullSettings) -> Void] = []
 
@@ -171,7 +176,7 @@ while !arguments.isEmpty {
         guard let type = ShootType(rawValue: name) else {
             fail("unknown shoot type \(name); choose from \(ShootType.allCases.map(\.rawValue).joined(separator: ", "))")
         }
-        overrides.insert({ type.apply(to: &$0) }, at: 0)
+        shootType = type
     case "--target":
         let n = max(0, integer(after: arg))
         overrides.append { $0.targetPicks = n }
@@ -222,9 +227,10 @@ if let sneakPeeksURL, Culler.isInside(sneakPeeksURL, folder: folder) {
 }
 
 var settings = CullSettings()
+shootType?.apply(to: &settings)
 if let settingsPath {
     do {
-        settings = try CullSettings.load(from: Data(contentsOf: URL(fileURLWithPath: settingsPath)))
+        settings = try CullSettings.load(from: Data(contentsOf: URL(fileURLWithPath: settingsPath)), base: settings)
     } catch {
         fail("cannot load settings from \(settingsPath): \(error)")
     }

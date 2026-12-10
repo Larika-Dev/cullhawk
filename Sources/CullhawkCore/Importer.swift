@@ -58,7 +58,7 @@ public enum Importer {
         }
         var shots: [Shot] = []
         var duplicates: [URL] = []
-        var seen = Set<String>()
+        var seen: [String: [Int]] = [:]
         for source in sources {
             let card = source.lastPathComponent
             for files in groupedFiles(in: source) {
@@ -67,12 +67,24 @@ public enum Importer {
                     .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
                 let date = ImageLoader.captureDate(from: properties)
                 let size = files.reduce(Int64(0)) { $0 + Int64(fileSize($1)) }
-                // A second card slot holds the same file under the same name.
-                let key = "\(main.lastPathComponent.lowercased())|\(date?.timeIntervalSinceReferenceDate ?? -1)|\(size)"
-                guard seen.insert(key).inserted else {
-                    duplicates += files
+                // A second card slot holds either a backup of the same files under
+                // the same names, or the other half of the shot (RAW to one card,
+                // JPEG to the other). Name and capture time only find candidates:
+                // two bodies can share both, so a file is only a backup when the
+                // bytes match, and only joins a shot from another card when that
+                // shot has no file of its kind yet and the time was read.
+                let key = "\(main.deletingPathExtension().lastPathComponent.lowercased())|\(date?.timeIntervalSinceReferenceDate ?? -1)"
+                if let match = seen[key, default: []].first(where: {
+                    fits(files, into: shots[$0].files, canJoin: date != nil && !Culler.isInside(shots[$0].files[0], folder: source))
+                }) {
+                    let backups = files.filter { file in shots[match].files.contains { sameFile($0, file) } }
+                    let added = files.filter { !backups.contains($0) }
+                    duplicates += backups
+                    shots[match].files = ordered(shots[match].files + added)
+                    shots[match].size += added.reduce(Int64(0)) { $0 + Int64(fileSize($1)) }
                     continue
                 }
+                seen[key, default: []].append(shots.count)
                 let tiff = properties?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
                 shots.append(Shot(
                     files: files, date: date, camera: tiff?[kCGImagePropertyTIFFModel] as? String, card: card,
@@ -92,12 +104,17 @@ public enum Importer {
         }
 
         var items: [Item] = []
-        var usedStems = Set<String>()
+        // Never reuse a name, whether it's already on disk or earlier in this
+        // import. Any file counts, whatever its kind: a new JPEG next to an
+        // older RAW of the same name would be taken for its companion and dropped.
+        var usedStems = Set(
+            ((try? FileManager.default.contentsOfDirectory(atPath: destination.path)) ?? [])
+                .map { ($0 as NSString).deletingPathExtension.lowercased() }
+        )
         for (offset, shot) in shots.enumerated() {
             let base = render(template, shot: shot, number: firstNumber + offset)
             var stem = base
             var n = 2
-            // Never reuse a name, whether it's already on disk or earlier in this import.
             while usedStems.contains(stem.lowercased()) || shot.files.contains(where: { file in
                 FileManager.default.fileExists(atPath: destination.appendingPathComponent(stem).appendingPathExtension(file.pathExtension).path)
             }) {
@@ -123,9 +140,13 @@ public enum Importer {
         for (index, item) in plan.items.enumerated() {
             if Task.isCancelled { break }
             do {
+                // Checked again at copy time, in case the file was swapped for a link since planning.
+                guard isRegularFile(item.source) else {
+                    throw CullError.metadataWriteFailed(item.source, "not a regular file")
+                }
                 try fm.createDirectory(at: item.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try fm.copyItem(at: item.source, to: item.destination)
-                guard fileSize(item.source) == fileSize(item.destination) else {
+                guard isRegularFile(item.destination), fileSize(item.source) == fileSize(item.destination) else {
                     try? fm.removeItem(at: item.destination)
                     throw CullError.metadataWriteFailed(item.source, "the copy came out a different size")
                 }
@@ -172,21 +193,45 @@ public enum Importer {
         )
         let all = (enumerator?.allObjects as? [URL]) ?? []
         var groups: [String: [URL]] = [:]
-        for url in all where Culler.isOpenablePhoto(url) || (url.pathExtension.lowercased() == "xmp" && isRegularFile(url)) {
+        // Only real files: a link would be copied as a link, pointing off the card or anywhere else.
+        for url in all where isRegularFile(url) && (Culler.isOpenablePhoto(url) || url.pathExtension.lowercased() == "xmp") {
             groups[url.deletingPathExtension().path.lowercased(), default: []].append(url)
         }
+        return groups.values
+            .filter { $0.contains(where: Culler.isOpenablePhoto) }
+            .map(ordered)
+            .sorted { $0[0].path.localizedStandardCompare($1[0].path) == .orderedAscending }
+    }
+
+    /// A shot's files, RAW first and sidecars last.
+    static func ordered(_ files: [URL]) -> [URL] {
         func order(_ url: URL) -> Int {
             let ext = url.pathExtension.lowercased()
             return Culler.rawExtensions.contains(ext) ? 0 : ext == "xmp" ? 2 : 1
         }
-        return groups.values
-            .filter { $0.contains(where: Culler.isOpenablePhoto) }
-            .map { $0.sorted { order($0) != order($1) ? order($0) < order($1) : $0.path < $1.path } }
-            .sorted { $0[0].path.localizedStandardCompare($1[0].path) == .orderedAscending }
+        return files.sorted { order($0) != order($1) ? order($0) < order($1) : $0.path < $1.path }
     }
 
+    /// Whether `files` from one card belong with a shot already found on
+    /// another: each is a byte-for-byte backup of one of its files, or, when
+    /// `canJoin`, a kind of file the shot doesn't have yet.
+    static func fits(_ files: [URL], into shot: [URL], canJoin: Bool) -> Bool {
+        files.allSatisfy { file in
+            let same = shot.filter { $0.pathExtension.lowercased() == file.pathExtension.lowercased() }
+            return same.isEmpty ? canJoin : same.contains { sameFile($0, file) }
+        }
+    }
+
+    static func sameFile(_ a: URL, _ b: URL) -> Bool {
+        a.pathExtension.lowercased() == b.pathExtension.lowercased()
+            && FileManager.default.contentsEqual(atPath: a.path, andPath: b.path)
+    }
+
+    /// A plain file, not a link to one. Asks the disk each time, since URL
+    /// resource values are cached from when the card was listed.
     private static func isRegularFile(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        return type == .typeRegular
     }
 
     private static func fileSize(_ url: URL) -> Int {

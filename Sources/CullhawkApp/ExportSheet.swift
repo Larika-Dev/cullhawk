@@ -79,7 +79,7 @@ struct ExportSheet: View {
                     ForEach(Style.all) { Text($0.name).tag($0.id) }
                 } label: {
                     Text("Style")
-                    Text(Style.named(styleID)?.summary ?? "Edits you’ve made yourself are never replaced.")
+                    Text(Style.named(styleID)?.summary ?? "Edits saved to the files are never replaced.")
                 }
             }
             .formStyle(.grouped)
@@ -143,9 +143,13 @@ struct ExportSheet: View {
                 }
             }
             .foregroundStyle(.secondary)
-            Text(target == .lightroom
-                 ? "Already imported? In Lightroom, select the photos and choose Metadata › Read Metadata from Files."
-                 : "Already open? Ask your app to read metadata from the files again to see the new ratings.")
+            // Lightroom usually keeps edits in its catalog only, where Cullhawk can't
+            // see them, and reading the files back replaces them with what's on disk.
+            Text(target != .lightroom
+                 ? "Already open? Ask your app to read metadata from the files again to see the new ratings."
+                 : tone || !styleID.isEmpty || framing != .none
+                 ? "Already imported? Metadata › Read Metadata from Files replaces Lightroom’s own edits with these, so only use it on photos you haven’t edited, or choose Metadata › Save Metadata to Files before exporting so Cullhawk can see your edits and leave them alone."
+                 : "Already imported? In Lightroom, select the photos and choose Metadata › Read Metadata from Files.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

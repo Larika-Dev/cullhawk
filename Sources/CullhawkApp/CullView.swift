@@ -255,7 +255,8 @@ private struct FilterButton: View {
                 Section {
                     Toggle("Cull to a set number of picks", isOn: Binding(
                         get: { session.settings.targetPicks > 0 },
-                        set: { session.settings.targetPicks = $0 ? max(1, min(session.count, 300)) : 0 }
+                        // Start from today's picks: the photo count would make every usable frame a pick.
+                        set: { session.settings.targetPicks = $0 ? max(1, session.count(for: .decision(.pick))) : 0 }
                     ))
                     if session.settings.targetPicks > 0 {
                         LabeledContent("Picks") {

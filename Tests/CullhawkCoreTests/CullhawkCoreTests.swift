@@ -1084,8 +1084,11 @@ func xmpValue(_ url: URL, _ path: String) throws -> String? {
     #expect(Tone.suggest(for: analysis("ok.jpg")) == nil)
     let dark = try #require(Tone.suggest(for: analysis("dark.jpg", exposure: exposure(mean: 0.25))))
     #expect(dark.exposure > 1 && dark.exposure <= 1.5)
-    let bright = try #require(Tone.suggest(for: analysis("bright.jpg", exposure: exposure(mean: 0.6))))
+    let bright = try #require(Tone.suggest(for: analysis("bright.jpg", exposure: exposure(mean: 0.75, highlights: 0.01))))
     #expect(bright.exposure < 0)
+    // A bright beach or white dress with nothing blown out is left alone, so
+    // the people in it aren't darkened.
+    #expect(Tone.suggest(for: analysis("beach.jpg", exposure: exposure(mean: 0.75, highlights: 0.0004))) == nil)
     // Never brightens a frame that already clips.
     #expect(Tone.suggest(for: analysis("clip.jpg", exposure: exposure(mean: 0.3, highlights: 0.05))) == nil)
     // A darker face in a well exposed frame gets no correction: skin isn't a target.
@@ -1196,4 +1199,171 @@ func xmpValue(_ url: URL, _ path: String) throws -> String? {
     #expect(Importer.render("{camera}_{seq}", shot: shot, number: 7) == "EOS R5-II_0007")
     #expect(Importer.render("../{date}", shot: shot, number: 1) == "-undated")
     #expect(Importer.render("", shot: shot, number: 3) == "undated_0003")
+}
+
+@Test func importSkipsLinksOnTheCard() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let card = root.appendingPathComponent("CARD/DCIM"), outside = root.appendingPathComponent("Private")
+    try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+    try writeJPEG(texture(seed: 1), to: outside.appendingPathComponent("secret.jpg"))
+    try writeJPEG(texture(seed: 2), to: card.appendingPathComponent("IMG_0002.JPG"))
+    // A link on the card would be copied as a link to a file off the card.
+    try FileManager.default.createSymbolicLink(at: card.appendingPathComponent("IMG_0001.JPG"), withDestinationURL: outside.appendingPathComponent("secret.jpg"))
+    try FileManager.default.createSymbolicLink(at: card.appendingPathComponent("IMG_0002.xmp"), withDestinationURL: outside.appendingPathComponent("secret.jpg"))
+
+    let shoot = root.appendingPathComponent("Shoot")
+    let plan = try Importer.plan(sources: [root.appendingPathComponent("CARD")], destination: shoot, template: "{original}")
+    #expect(plan.items.map(\.source.lastPathComponent) == ["IMG_0002.JPG"])
+    #expect(Importer.run(plan).isEmpty)
+    let copied = try FileManager.default.contentsOfDirectory(at: shoot, includingPropertiesForKeys: nil)
+    #expect(copied.allSatisfy { (try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false })
+}
+
+@Test func importKeepsDifferentPhotosWithTheSameNameAndSize() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // Two bodies, same file name, same size, no date macOS can read: not a backup.
+    var cards: [URL] = []
+    for (index, name) in ["CARD_A", "CARD_B", "CARD_C"].enumerated() {
+        let card = root.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+        try Data(repeating: UInt8(index == 2 ? 1 : index), count: 4096).write(to: card.appendingPathComponent("DSC00001.ARW"))
+        cards.append(card)
+    }
+    // Card C is a true backup of card B.
+    let plan = try Importer.plan(sources: cards, destination: root.appendingPathComponent("Shoot"), template: "{seq}")
+    #expect(plan.items.count == 2)
+    #expect(plan.duplicates.map { $0.deletingLastPathComponent().lastPathComponent } == ["CARD_C"])
+}
+
+@Test func importRefusesAFileSwappedForALinkAfterPlanning() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let card = root.appendingPathComponent("CARD")
+    try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+    let photo = card.appendingPathComponent("IMG_0001.JPG"), secret = root.appendingPathComponent("secret.jpg")
+    try writeJPEG(texture(seed: 1), to: photo)
+    try writeJPEG(texture(seed: 2), to: secret)
+    let plan = try Importer.plan(sources: [card], destination: root.appendingPathComponent("Shoot"), template: "{seq}")
+    try FileManager.default.removeItem(at: photo)
+    try FileManager.default.createSymbolicLink(at: photo, withDestinationURL: secret)
+    #expect(Importer.run(plan).count == 1)
+    #expect(!FileManager.default.fileExists(atPath: plan.items[0].destination.path))
+}
+
+@Test func editsSavedFromLightroomAreLeftAlone() throws {
+    // Lightroom keeps edits in its catalog until Save Metadata to Files, which
+    // Cullhawk tells people to use before adding tone or a style. What that
+    // writes must then be respected, Cullhawk's earlier suggestion or not.
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var photo = try raw("IMG_1.CR2", in: dir, framing: nil)
+    photo.assessment.tone = ToneSuggestion(exposure: 0.5)
+    let sidecar = dir.appendingPathComponent("IMG_1.xmp")
+    _ = try MetadataWriter.write(photo, options: .init(tone: true, style: .clean))
+
+    // The photographer starts from that, changes white balance and the look, and saves.
+    let metadata = try #require(CGImageMetadataCreateMutableCopy(CGImageMetadataCreateFromXMPData(Data(contentsOf: sidecar) as CFData)!))
+    CGImageMetadataRegisterNamespaceForPrefix(metadata, MetadataWriter.cameraRawNamespace as CFString, "crs" as CFString, nil)
+    for (key, value) in ["WhiteBalance": "Custom", "Temperature": "5200", "Saturation": "0", "Texture": "0", "Contrast2012": "+10"] {
+        CGImageMetadataSetValueWithPath(metadata, nil, "crs:\(key)" as CFString, value as CFString)
+    }
+    try (CGImageMetadataCreateXMPData(metadata, nil)! as Data).write(to: sidecar)
+
+    _ = try MetadataWriter.write(photo, options: .init(tone: true, style: .classicMono))
+    #expect(try xmpValue(sidecar, "crs:WhiteBalance") == "Custom")
+    #expect(try xmpValue(sidecar, "crs:Temperature") == "5200")
+    #expect(try xmpValue(sidecar, "crs:ConvertToGrayscale") == nil)
+    _ = try MetadataWriter.write(photo, options: .init())
+    #expect(try xmpValue(sidecar, "crs:Contrast2012") == "+10")
+    #expect(try xmpValue(sidecar, "crs:HasSettings") == "True")
+}
+
+@Test func shootTypeKeepsACustomTiltRangeAndTheSettingsFile() throws {
+    // A custom maxTiltDegrees below a type's minimum used to leave an empty range, which traps.
+    var s = try CullSettings.load(from: Data(#"{"minTiltDegrees": 0.5, "maxTiltDegrees": 1.2}"#.utf8))
+    for type in ShootType.allCases {
+        type.apply(to: &s)
+        #expect(s.minTiltDegrees <= s.maxTiltDegrees)
+    }
+    // A settings file laid over a shoot type keeps its own values, and the type's for the rest.
+    var base = CullSettings()
+    ShootType.sports.apply(to: &base)
+    let loaded = try CullSettings.load(from: Data(#"{"focusWeight": 0.4}"#.utf8), base: base)
+    #expect(loaded.focusWeight == 0.4)
+    #expect(loaded.maxGapSeconds == 8)
+    #expect(loaded.shootType == .sports)
+}
+
+func writeDated(_ gray: GrayImage, to url: URL, type: String = "public.jpeg", date: String) throws {
+    let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil))
+    let exif: [CFString: Any] = [kCGImagePropertyExifDateTimeOriginal: date]
+    CGImageDestinationAddImage(destination, cgImage(gray), [kCGImagePropertyExifDictionary: exif] as CFDictionary)
+    #expect(CGImageDestinationFinalize(destination))
+}
+
+@Test func importPairsARawAndJPEGFromDifferentCards() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // RAW to slot 1, JPEG to slot 2, and a backup of the JPEG on a third card.
+    var cards: [URL] = []
+    for name in ["CARD_A", "CARD_B", "CARD_C"] {
+        let dcim = root.appendingPathComponent("\(name)/DCIM/100CANON")
+        try FileManager.default.createDirectory(at: dcim, withIntermediateDirectories: true)
+        cards.append(root.appendingPathComponent(name))
+    }
+    let date = "2026:06:14 15:30:12"
+    try writeDated(texture(seed: 1), to: cards[0].appendingPathComponent("DCIM/100CANON/IMG_0001.CR2"), type: "public.tiff", date: date)
+    try writeDated(texture(seed: 1), to: cards[1].appendingPathComponent("DCIM/100CANON/IMG_0001.JPG"), date: date)
+    try FileManager.default.copyItem(at: cards[1].appendingPathComponent("DCIM/100CANON/IMG_0001.JPG"),
+                                     to: cards[2].appendingPathComponent("DCIM/100CANON/IMG_0001.JPG"))
+    // Another body's frame with the same name and time is a different photo.
+    try FileManager.default.createDirectory(at: root.appendingPathComponent("CARD_D"), withIntermediateDirectories: true)
+    try writeDated(texture(seed: 9), to: root.appendingPathComponent("CARD_D/IMG_0001.JPG"), date: date)
+    cards.append(root.appendingPathComponent("CARD_D"))
+
+    let shoot = root.appendingPathComponent("Shoot")
+    let plan = try Importer.plan(sources: cards, destination: shoot, template: "{seq}")
+    #expect(plan.items.map(\.destination.lastPathComponent).sorted() == ["0001.CR2", "0001.JPG", "0002.JPG"])
+    #expect(plan.duplicates.map { $0.pathComponents.contains("CARD_C") } == [true])
+    #expect(Importer.run(plan).isEmpty)
+    #expect(try Culler.findPhotos(in: shoot, recursive: false).map(\.lastPathComponent).sorted() == ["0001.CR2", "0002.JPG"])
+}
+
+@Test func importNeverTakesANameUsedByAnotherKindOfFile() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    // An earlier import left a RAW; a JPEG-only card comes in later.
+    let shoot = root.appendingPathComponent("Shoot"), card = root.appendingPathComponent("CARD/DCIM")
+    try FileManager.default.createDirectory(at: shoot, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+    try Data("raw".utf8).write(to: shoot.appendingPathComponent("0001.CR2"))
+    try writeJPEG(texture(seed: 2), to: card.appendingPathComponent("DSC_0001.JPG"))
+
+    let plan = try Importer.plan(sources: [root.appendingPathComponent("CARD")], destination: shoot, template: "{seq}")
+    #expect(plan.items.map(\.destination.lastPathComponent) == ["0001-2.JPG"])
+    #expect(Importer.run(plan).isEmpty)
+    // Otherwise the JPEG would be taken for the RAW's companion and never culled.
+    #expect(try Culler.findPhotos(in: shoot, recursive: false).count == 2)
+}
+
+@Test func peopleIncludesFacesOutsideTheBusiestFrame() {
+    let a: [Float] = [1, 0], b: [Float] = [0, 1]
+    func someone(_ print: [Float], x: Double) -> FaceResult {
+        var f = face(box: CGRect(x: x, y: 0.3, width: 0.2, height: 0.2))
+        f.featurePrint = print
+        return f
+    }
+    // B steps into the first moment where A is the one followed, then stays for the next.
+    let result = Culler.cull([
+        analysis("1.jpg", seconds: 0, faces: [someone(a, x: 0.1)]),
+        analysis("2.jpg", seconds: 1, faces: [someone(b, x: 0.7)]),
+        analysis("3.jpg", seconds: 1000, faces: [someone(b, x: 0.7)]),
+        analysis("4.jpg", seconds: 1001, faces: [someone(b, x: 0.7)]),
+    ], settings: CullSettings())
+    let people = People.find(in: result, settings: CullSettings())
+    let names = people.map { Set($0.photos.map { result.photos[$0].analysis.url.lastPathComponent }) }
+    #expect(names == [["2.jpg", "3.jpg", "4.jpg"]])
 }

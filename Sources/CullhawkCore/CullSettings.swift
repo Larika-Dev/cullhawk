@@ -136,10 +136,11 @@ public struct CullSettings: Sendable, Codable, Equatable {
         }
     }
 
-    /// Reads a JSON object of overrides. Missing keys keep their defaults and
-    /// unknown keys are an error, so a typo can't silently do nothing.
-    public static func load(from data: Data) throws -> CullSettings {
-        let defaults = try JSONSerialization.jsonObject(with: JSONEncoder().encode(CullSettings()))
+    /// Reads a JSON object of overrides. Missing keys keep their values from
+    /// `base` (the defaults, or a shoot type's) and unknown keys are an error,
+    /// so a typo can't silently do nothing.
+    public static func load(from data: Data, base: CullSettings = CullSettings()) throws -> CullSettings {
+        let defaults = try JSONSerialization.jsonObject(with: JSONEncoder().encode(base))
         guard
             let defaults = defaults as? [String: Any],
             let overrides = try JSONSerialization.jsonObject(with: data) as? [String: Any]

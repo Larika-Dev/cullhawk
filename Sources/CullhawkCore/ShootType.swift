@@ -70,6 +70,8 @@ public enum ShootType: String, Sendable, Codable, CaseIterable, Identifiable {
         case .general:
             setWeights(&s, focus: 0.3, eyes: 0.15, exposure: 0.15, faces: 0.1, aesthetics: 0.15, composition: 0.1, expression: 0.05)
         }
+        // A custom maxTiltDegrees below the type's minimum would leave an empty tilt range.
+        s.minTiltDegrees = min(s.minTiltDegrees, s.maxTiltDegrees)
     }
 
     private func setWeights(

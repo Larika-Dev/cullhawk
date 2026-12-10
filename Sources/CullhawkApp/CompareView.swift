@@ -146,10 +146,11 @@ private struct CompareTile: View {
         let selected = session.selection == photo.id
         VStack(spacing: 8) {
             GeometryReader { proxy in
-                let (scale, point) = target
+                let (scale, point, offset) = target(in: proxy.size)
                 PhotoImage(url: photo.id, size: 2000, placeholderSize: 640)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .scaleEffect(scale, anchor: point)
+                    .offset(offset)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .clipped()
             }
@@ -189,14 +190,23 @@ private struct CompareTile: View {
     }
 
     /// The shared zoom, or this frame's own faces when zooming to faces.
-    private var target: (Double, UnitPoint) {
-        guard session.zoomsToFaces else { return (zoom, anchor) }
+    private func target(in size: CGSize) -> (Double, UnitPoint, CGSize) {
+        guard session.zoomsToFaces else { return (zoom, anchor, .zero) }
         let boxes = photo.analysis.faces.filter(\.isPrimary).map(\.boundingBox)
-        guard let first = boxes.first else { return (zoom, anchor) }
+        guard let first = boxes.first else { return (zoom, anchor, .zero) }
         let union = boxes.dropFirst().reduce(first) { $0.union($1) }
         let padded = union.insetBy(dx: -union.width * 0.6, dy: -union.height * 0.6)
         let scale = min(6, max(1, min(1 / padded.width, 1 / padded.height))) * zoom
-        return (scale, UnitPoint(x: union.midX, y: union.midY))
+        // Face boxes are fractions of the photo, which sits letterboxed in the
+        // tile, so zoom about the centre and slide the faces there, as the loupe does.
+        let aspect = photo.analysis.pixelWidth.flatMap { w in
+            photo.analysis.pixelHeight.map { h in h > 0 ? Double(w) / Double(h) : 1.5 }
+        } ?? 1.5
+        let fitted = size.width / max(size.height, 1) > aspect
+            ? CGSize(width: size.height * aspect, height: size.height)
+            : CGSize(width: size.width, height: size.width / aspect)
+        let offset = CGSize(width: -(union.midX - 0.5) * fitted.width * scale, height: -(union.midY - 0.5) * fitted.height * scale)
+        return (scale, .center, offset)
     }
 }
 

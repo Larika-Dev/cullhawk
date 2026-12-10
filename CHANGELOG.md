@@ -2,6 +2,27 @@
 
 Every version of Cullhawk, newest first.
 
+0.1.1 Beta “Dawn”, December 10, 2026
+
+Security and bug fixes from a second review, this time of everything new in 0.1.
+
+Security
+- Importing from cards copies only real files. Before, a shortcut on a card named like a photo was copied as a shortcut, so the photo was lost once the card was wiped.
+- Two different photos with the same name and size, such as from two bodies of the same model, are both imported. Only byte-for-byte copies from a second card slot are skipped.
+- The export and command line now warn that Lightroom's Read Metadata from Files replaces edits kept only in its catalog, and say to save metadata to files first so Cullhawk can leave them alone.
+
+Fixes
+- The exposure fix no longer darkens bright scenes such as beaches, snow or white dresses when nothing is blown out, which would have darkened the people in them.
+- A RAW written to one card and its JPEG to the other are imported as one shot with matching names.
+- A second import into the same folder never takes a name already used by another kind of file.
+- Stop in the import sheet stops the copy, and the count afterwards only includes files that were copied.
+- The Import button stays off while the plan for a new folder or name is still being worked out.
+- People who aren't in the busiest frame of a moment are still found, so filtering by person no longer misses frames.
+- The person filter keeps following the same person after a setting changes.
+- Turning on cull to a set number starts from the current number of picks instead of making every usable frame a pick.
+- Zoom to Faces in Compare keeps faces near the edge of the frame in view.
+- On the command line, --shoot-type no longer crashes with a settings file that narrows the tilt range, and the settings file now adjusts the shoot type instead of being overwritten by it.
+
 0.1 Beta “Dawn”, December 9, 2026
 
 The first beta. Cullhawk now covers the whole trip from memory card to editing app.

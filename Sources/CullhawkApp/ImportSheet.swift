@@ -179,13 +179,14 @@ struct ImportSheet: View {
     }
 
     private func replan() async {
+        // The old plan is for another folder or name, so it can't be imported any more.
+        plan = nil
+        planError = nil
         guard let destination, !sources.isEmpty else {
-            plan = nil
-            planError = nil
+            isPlanning = false
             return
         }
         isPlanning = true
-        defer { isPlanning = false }
         // Let typing in the name field settle before reading every card.
         try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
@@ -193,7 +194,9 @@ struct ImportSheet: View {
         let result = await Task.detached(priority: .userInitiated) {
             Result { try Importer.plan(sources: sources, destination: destination, template: template) }
         }.value
+        // Superseded: a newer plan is being read and owns isPlanning now.
         guard !Task.isCancelled else { return }
+        isPlanning = false
         switch result {
         case .success(let p):
             plan = p
@@ -210,13 +213,22 @@ struct ImportSheet: View {
         failures = []
         stage = .copying
         task = Task {
-            let failed = await Task.detached(priority: .userInitiated) {
-                Importer.run(plan) { done, _ in
-                    Task { @MainActor in withAnimation(Theme.snappy) { self.done = done } }
-                }.map { "\($0.0.lastPathComponent): \($0.1)" }
-            }.value
+            let copy = Task.detached(priority: .userInitiated) {
+                let failed = Importer.run(plan) { done, _ in
+                    // A hop that lands after the copy has finished mustn't undo the final count.
+                    Task { @MainActor in if stage == .copying { withAnimation(Theme.snappy) { self.done = done } } }
+                }
+                // After a stop, count only what actually reached the shoot folder.
+                let failedSources = Set(failed.map(\.0))
+                let copied = plan.items.filter {
+                    !failedSources.contains($0.source) && FileManager.default.fileExists(atPath: $0.destination.path)
+                }.count
+                return (copied, failed.map { "\($0.0.lastPathComponent): \($0.1)" })
+            }
+            // Stop has to reach the detached copy, or the whole card is copied anyway.
+            let (copied, failed) = await withTaskCancellationHandler { await copy.value } onCancel: { copy.cancel() }
             failures = failed
-            done = plan.items.count
+            done = copied + failed.count
             stage = .done
         }
     }

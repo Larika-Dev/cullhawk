@@ -18,8 +18,11 @@ public enum Tone {
     static let minimumStops = 0.15
     /// Larger corrections are usually deliberate (a silhouette, a dark dance floor).
     static let maximumStops = 1.5
+    /// Share of clipped highlights below which a frame is never darkened.
+    static let minimumClipping = 0.005
 
-    /// The exposure change that brings the frame's average brightness to mid-grey.
+    /// The exposure change that brings the frame's average brightness to
+    /// mid-grey. Frames are only darkened when highlights actually clip.
     ///
     /// This looks only at the whole frame, never at faces: brightening a face
     /// towards some "normal" skin brightness would wash out darker skin, so
@@ -33,6 +36,10 @@ public enum Tone {
         var stops = 2.2 * log2(target / e.meanLuminance)
         // Don't push clipped highlights further, or pull crushed shadows lower.
         if e.highlightClipping > 0.02 { stops = min(stops, 0) }
+        // A bright frame with nothing blown out is a bright scene (a beach, a
+        // white dress, snow), not an overexposed one. Pulling it down to grey
+        // would darken everyone in it, darker skin most of all.
+        if e.highlightClipping < minimumClipping { stops = max(stops, 0) }
         if e.shadowClipping > 0.2 { stops = max(stops, 0) }
         stops = min(maximumStops, max(-maximumStops, stops))
         guard abs(stops) >= minimumStops else { return nil }

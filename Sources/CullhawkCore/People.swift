@@ -44,13 +44,24 @@ public enum People {
         var tracks: [Track] = []
         for group in result.groups {
             let frames = group.ranked.map { result.photos[$0].analysis.faces }
+            var claimed = Set<FaceRef>()
             for track in FaceTracker.track(frames) {
                 let refs = track.enumerated().compactMap { row, face in
                     face.map { FaceRef(photo: group.ranked[row], face: $0) }
                 }
+                claimed.formUnion(refs)
                 let prints = refs.compactMap { result.photos[$0.photo].analysis.faces[$0.face].featurePrint }
                 guard let mean = normalizedMean(prints) else { continue }
                 tracks.append(Track(faces: refs, print: mean, photos: Set(refs.map(\.photo))))
+            }
+            // The tracker only follows people in the moment's busiest frame.
+            // Anyone else stands alone here and joins a person by look below.
+            for photo in group.ranked {
+                for (index, face) in result.photos[photo].analysis.faces.enumerated() where face.isPrimary {
+                    let ref = FaceRef(photo: photo, face: index)
+                    guard !claimed.contains(ref), let print = face.featurePrint.flatMap({ normalized($0) }) else { continue }
+                    tracks.append(Track(faces: [ref], print: print, photos: [photo]))
+                }
             }
         }
 

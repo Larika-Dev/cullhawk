@@ -228,11 +228,23 @@ final class CullSession {
 
     private func recull() {
         guard !analyses.isEmpty else { return }
+        // People are numbered by how often they're seen, which a re-cull can
+        // reorder, so the filter follows whoever shares most frames with the one shown.
+        var followed: Set<URL> = []
+        if case .person(let id) = filter, let old = result, people.indices.contains(id) {
+            followed = Set(people[id].photos.map { old.photos[$0].id })
+        }
         let culled = Culler.cull(analyses, settings: settings)
         result = culled
         photoIndex = Dictionary(culled.photos.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         people = People.find(in: culled, settings: settings)
-        if case .person(let id) = filter, !people.indices.contains(id) { filter = .all }
+        if case .person = filter {
+            let best = people
+                .map { person in (person.id, person.photos.filter { followed.contains(culled.photos[$0].id) }.count) }
+                .max { $0.1 < $1.1 }
+            let next: PhotoFilter = if let best, best.1 > 0 { .person(best.0) } else { .all }
+            if next != filter { filter = next }
+        }
         rebuild()
     }
 
