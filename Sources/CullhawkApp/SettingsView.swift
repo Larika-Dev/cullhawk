@@ -108,7 +108,7 @@ struct SettingsView: View {
     }
 
     private var eyeStrictness: Binding<Double> {
-        scaled([(\.eyeClosedThreshold, 0.14, 0.26), (\.eyeHalfClosedThreshold, 0.2, 0.3)])
+        scaled([(\.blinkRatio, 0.4, 0.7), (\.halfBlinkRatio, 0.65, 0.85)])
     }
 
     private var exposureStrictness: Binding<Double> {

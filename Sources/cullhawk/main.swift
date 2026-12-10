@@ -26,7 +26,9 @@ let usage = """
       --print-settings       Print every setting with its default and exit
       --similarity <d>       Near-duplicate distance (default 0.6)
       --gap <seconds>        Longest gap inside a duplicate group (default 30)
-      --eye-threshold <r>    Eye openness below which eyes count closed (default 0.2)
+      --blink-ratio <r>      Eyes less open than this share of the same person's
+                             most open frame in the moment count as closed
+                             (default 0.55)
       --picks <n>            Picks per duplicate group (default 1)
       -v, --verbose          List every moment, best frame first, with reasons
       -h, --help             Show this help
@@ -92,9 +94,9 @@ while !arguments.isEmpty {
     case "--gap":
         let n = number(after: arg)
         overrides.append { $0.maxGapSeconds = n }
-    case "--eye-threshold":
+    case "--blink-ratio":
         let n = number(after: arg)
-        overrides.append { $0.eyeClosedThreshold = n }
+        overrides.append { $0.blinkRatio = n }
     case "--picks":
         let n = max(1, Int(number(after: arg)))
         overrides.append { $0.picksPerGroup = n }

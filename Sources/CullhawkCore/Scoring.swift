@@ -72,6 +72,9 @@ public struct Assessment: Sendable, Codable {
     public var score: Double
     public var breakdown: ScoreBreakdown
     public var issues: [Issue]
+    /// Eye state of each face, by index into the analysis' faces; nil for
+    /// background faces and eyes that couldn't be read.
+    public var eyeStates: [EyeState?] = []
     /// A suggested straighten and crop, when the frame would benefit.
     public var framing: FramingSuggestion?
 
@@ -97,7 +100,9 @@ public enum Scoring {
         return max(0, 1 - 0.5 * deviation - 2 * e.highlightClipping - e.shadowClipping)
     }
 
-    public static func assess(_ photo: PhotoAnalysis, settings: CullSettings) -> Assessment {
+    /// `eyeBaselines` holds, by face index, each person's most open eyes in
+    /// the rest of the moment (see `EyeCheck.baselines`).
+    public static func assess(_ photo: PhotoAnalysis, settings: CullSettings, eyeBaselines: [Int: Double] = [:]) -> Assessment {
         guard photo.error == nil else {
             let zero = ScoreBreakdown(focus: 0, exposure: 0, composition: 0)
             return Assessment(score: 0, breakdown: zero, issues: [.unreadable])
@@ -105,9 +110,12 @@ public enum Scoring {
 
         var issues: [Issue] = []
         let primaryFaces = photo.faces.filter(\.isPrimary)
+        let eyeStates = photo.faces.indices.map {
+            EyeCheck.state(of: photo.faces[$0], baseline: eyeBaselines[$0], settings: settings)
+        }
         let breakdown = ScoreBreakdown(
             focus: focus(photo, primaryFaces, settings, &issues),
-            eyes: eyes(primaryFaces, settings, &issues),
+            eyes: eyes(eyeStates, &issues),
             exposure: exposure(photo, primaryFaces, settings, &issues),
             faceQuality: average(primaryFaces.compactMap(\.captureQuality)),
             aesthetics: aesthetics(photo, &issues),
@@ -126,7 +134,7 @@ public enum Scoring {
         let warnings = issues.filter { $0.severity == .warning }.count
         let score = min(100, max(0, 100 * weighted - settings.warningPenalty * Double(warnings)))
         return Assessment(
-            score: score, breakdown: breakdown, issues: issues,
+            score: score, breakdown: breakdown, issues: issues, eyeStates: eyeStates,
             framing: Framing.suggest(for: photo, settings: settings)
         )
     }
@@ -159,27 +167,17 @@ public enum Scoring {
         return peak
     }
 
-    private static func eyes(_ faces: [FaceResult], _ s: CullSettings, _ issues: inout [Issue]) -> Double? {
-        var closed = false
-        var halfClosed = false
-        var scores: [Double] = []
-        for face in faces {
-            guard let openness = face.eyeOpenness(profileYaw: s.profileYaw) else { continue }
-            scores.append(min(1, max(0, (openness - s.eyeClosedThreshold) / (s.eyeOpenRatio - s.eyeClosedThreshold))))
-            let lookingDown = abs(face.pitch ?? 0) >= s.lookingDownPitch
-            // Narrow eyes that Core Image also sees as shut are a blink; on its
-            // own its blink detector is too jumpy to trust.
-            let confirmedBlink = openness < s.eyeHalfClosedThreshold && face.detectorEyesClosed == true
-            if openness < s.eyeClosedThreshold || confirmedBlink {
-                // Eyes lowered to a bouquet or a ring look closed but aren't a blink.
-                if lookingDown { halfClosed = true } else { closed = true }
-            } else if openness < s.eyeHalfClosedThreshold {
-                halfClosed = true
-            }
-        }
+    /// Only blinks count against a frame, never the shape of someone's eyes:
+    /// open eyes score full marks however narrow they are.
+    private static func eyes(_ states: [EyeState?], _ issues: inout [Issue]) -> Double? {
+        let known = states.compactMap { $0 }
         // One blink ruins a group shot, so any closed pair of eyes is an issue.
-        if closed { issues.append(.eyesClosed) } else if halfClosed { issues.append(.eyesHalfClosed) }
-        return scores.min()
+        if known.contains(.closed) {
+            issues.append(.eyesClosed)
+        } else if known.contains(.halfClosed) {
+            issues.append(.eyesHalfClosed)
+        }
+        return known.map { $0 == .open ? 1 : $0 == .halfClosed ? 0.5 : 0 }.min()
     }
 
     private static func exposure(

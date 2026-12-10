@@ -167,8 +167,12 @@ private struct ZoomableImage: View {
                         .transition(.opacity)
                 }
                 if session.showsFaceBoxes {
-                    ForEach(Array(photo.analysis.faces.enumerated()), id: \.offset) { _, face in
-                        FaceBox(face: face, settings: session.settings, fitted: fitted, scale: scale)
+                    ForEach(Array(photo.analysis.faces.enumerated()), id: \.offset) { index, face in
+                        FaceBox(
+                            face: face,
+                            eyes: photo.assessment.eyeStates.indices.contains(index) ? photo.assessment.eyeStates[index] : nil,
+                            settings: session.settings, fitted: fitted, scale: scale
+                        )
                     }
                     .transition(.opacity)
                 }
@@ -317,15 +321,15 @@ private struct CropGuide: View {
 /// A face's box with what Cullhawk measured, green when it passes.
 private struct FaceBox: View {
     let face: FaceResult
+    let eyes: EyeState?
     let settings: CullSettings
     let fitted: CGSize
     let scale: Double
 
     var body: some View {
         let box = face.boundingBox
-        let eyes = face.eyeOpenness(profileYaw: settings.profileYaw)
         let sharp = Scoring.sharpnessScore(face.focusSharpness, settings: settings)
-        let eyesOK = eyes.map { $0 >= settings.eyeHalfClosedThreshold } ?? true
+        let eyesOK = eyes != .closed && eyes != .halfClosed
         let focusOK = sharp >= settings.subjectBlurScore
         let color: Color = !face.isPrimary ? .gray : (eyesOK && focusOK ? Theme.pick : Theme.reject)
 
@@ -335,7 +339,7 @@ private struct FaceBox: View {
             .overlay(alignment: .bottomLeading) {
                 if face.isPrimary {
                     HStack(spacing: 6) {
-                        Label(eyes.map { $0 < settings.eyeClosedThreshold ? "closed" : ($0 < settings.eyeHalfClosedThreshold ? "half" : "open") } ?? "—", systemImage: "eye")
+                        Label(eyes.map { $0 == .closed ? "closed" : $0 == .halfClosed ? "half" : "open" } ?? "—", systemImage: "eye")
                         Label(focusOK ? "sharp" : "soft", systemImage: "scope")
                         if face.isSmiling == true {
                             Label("smiling", systemImage: "face.smiling")

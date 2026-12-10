@@ -25,12 +25,20 @@ public struct CullSettings: Sendable, Codable, Equatable {
 
     // MARK: Eyes and faces
 
-    /// Eye openness ratio below which an eye counts as closed.
-    public var eyeClosedThreshold = 0.2
-    /// Eye openness ratio below which an eye counts as half closed.
-    public var eyeHalfClosedThreshold = 0.25
-    /// Eye openness ratio treated as fully open when scoring.
-    public var eyeOpenRatio = 0.32
+    // Eyes are judged against the same person's other frames, never against
+    // a fixed shape, because open eyes vary so much from person to person.
+    // See EyeCheck.
+
+    /// Eyes less open than this fraction of the person's own most open frame
+    /// in the moment count as closed.
+    public var blinkRatio = 0.55
+    /// ...and less open than this fraction, half closed.
+    public var halfBlinkRatio = 0.75
+    /// Ignore drops smaller than this, which are just measurement wobble.
+    public var minBlinkDrop = 0.05
+    /// With only one frame of someone, their eyes count as closed only when
+    /// the outline is flatter than this and Core Image also sees them shut.
+    public var flatEyeOpenness = 0.1
     /// Head pitch, in degrees, beyond which closed-looking eyes may just be looking
     /// down (a bride at her bouquet) and are only flagged as half closed.
     public var lookingDownPitch = 20.0

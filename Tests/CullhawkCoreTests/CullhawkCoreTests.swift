@@ -128,15 +128,24 @@ func face(
     quality: Double = 0.8,
     box: CGRect = CGRect(x: 0.4, y: 0.3, width: 0.2, height: 0.2),
     primary: Bool = true,
-    edge: Bool = false
+    edge: Bool = false,
+    smiling: Bool? = nil,
+    detectorClosed: Bool? = nil
 ) -> FaceResult {
     FaceResult(
         boundingBox: box,
         captureQuality: quality, leftEyeOpenness: left ?? eyes, rightEyeOpenness: eyes,
         yaw: yaw, pitch: pitch,
         faceSharpness: sharpness, eyeSharpness: sharpness,
-        exposure: e, isPrimary: primary, touchesEdge: edge
+        exposure: e, isPrimary: primary, touchesEdge: edge,
+        isSmiling: smiling, detectorEyesClosed: detectorClosed
     )
+}
+
+/// Culls one moment and returns each frame's issues, in order.
+func burstIssues(_ frames: [[FaceResult]]) -> [[CullhawkCore.Issue]] {
+    let analyses = frames.enumerated().map { i, faces in analysis("\(i).jpg", seconds: Double(i), faces: faces) }
+    return Culler.cull(analyses, settings: CullSettings()).photos.map(\.assessment.issues)
 }
 
 func issues(_ photo: PhotoAnalysis, _ settings: CullSettings = CullSettings()) -> [CullhawkCore.Issue] {
@@ -242,18 +251,52 @@ func issues(_ photo: PhotoAnalysis, _ settings: CullSettings = CullSettings()) -
     #expect(issues(subject) == [.subjectOutOfFocus])
 }
 
-@Test func eyeChecks() {
-    #expect(issues(analysis("open", faces: [face(eyes: 0.32)])).isEmpty)
-    #expect(issues(analysis("blink", faces: [face(), face(eyes: 0.05)])) == [.eyesClosed])
-    #expect(issues(analysis("squint", faces: [face(eyes: 0.22)])) == [.eyesHalfClosed])
-    // Background faces don't count.
-    #expect(issues(analysis("guest", faces: [face(), face(eyes: 0.05, primary: false)])).isEmpty)
+@Test func narrowOpenEyesAreNotBlinks() {
+    // The photo that exposed the old fixed threshold: open eyes, smiling, that
+    // measure about 0.19 and that Core Image also saw as open. Rejected before.
+    let reported = face(eyes: 0.191, left: 0.196, yaw: 0, smiling: true, detectorClosed: false)
+    #expect(issues(analysis("IMG_6418", faces: [reported])).isEmpty)
+    #expect(Scoring.assess(analysis("IMG_6418", faces: [reported]), settings: CullSettings()).breakdown.eyes == 1)
+
+    // However narrow someone's open eyes are, one frame of them is never judged on shape.
+    for openness in [0.12, 0.15, 0.18, 0.22] {
+        #expect(issues(analysis("narrow", faces: [face(eyes: openness)])).isEmpty)
+        #expect(issues(analysis("narrow, CI unsure", faces: [face(eyes: openness, detectorClosed: true)])).isEmpty)
+    }
+    // A person whose eyes are narrow in every frame of a burst isn't blinking.
+    #expect(burstIssues([[face(eyes: 0.15)], [face(eyes: 0.14)], [face(eyes: 0.16)]]) == [[], [], []])
+}
+
+@Test func blinksAreDropsFromThePersonsOwnEyes() {
+    // Narrow eyes, then a blink: caught by comparing the person with themselves.
+    #expect(burstIssues([[face(eyes: 0.18)], [face(eyes: 0.17)], [face(eyes: 0.05)]]) == [[], [], [.eyesClosed]])
+    // Wide eyes partly closing.
+    #expect(burstIssues([[face(eyes: 0.32)], [face(eyes: 0.21)]]) == [[], [.eyesHalfClosed]])
+    // Small changes are measurement wobble.
+    #expect(burstIssues([[face(eyes: 0.16)], [face(eyes: 0.13)]]) == [[], []])
     // Looking down at a bouquet is not a blink.
-    #expect(issues(analysis("down", faces: [face(eyes: 0.1, pitch: 30)])) == [.eyesHalfClosed])
-    // In profile, the hidden far eye is ignored...
-    #expect(issues(analysis("profile", faces: [face(eyes: 0.05, left: 0.3, yaw: 60)])).isEmpty)
-    // ...but facing the camera, one closed eye counts.
-    #expect(issues(analysis("wink", faces: [face(eyes: 0.05, left: 0.3, yaw: 0)])) == [.eyesClosed])
+    #expect(burstIssues([[face(eyes: 0.3)], [face(eyes: 0.08, pitch: 30)]]) == [[], [.eyesHalfClosed]])
+
+    // In a group, each person is compared with themselves, and one blink rejects the frame.
+    let left = CGRect(x: 0.1, y: 0.3, width: 0.2, height: 0.2)
+    let right = CGRect(x: 0.6, y: 0.3, width: 0.2, height: 0.2)
+    #expect(burstIssues([
+        [face(eyes: 0.16, box: left), face(eyes: 0.33, box: right)],
+        [face(eyes: 0.17, box: left), face(eyes: 0.06, box: right)],
+    ]) == [[], [.eyesClosed]])
+
+    // In profile, the hidden far eye is ignored.
+    #expect(burstIssues([[face(eyes: 0.3, yaw: 0)], [face(eyes: 0.05, left: 0.3, yaw: 60)]]) == [[], []])
+}
+
+@Test func singleFramesNeedTwoSignsOfABlink() {
+    // Only a nearly flat outline that Core Image also sees as shut.
+    #expect(issues(analysis("blink", faces: [face(), face(eyes: 0.05, detectorClosed: true)])) == [.eyesClosed])
+    #expect(issues(analysis("flat only", faces: [face(eyes: 0.05)])).isEmpty)
+    #expect(issues(analysis("flat, CI open", faces: [face(eyes: 0.05, detectorClosed: false)])).isEmpty)
+    #expect(issues(analysis("down", faces: [face(eyes: 0.05, pitch: 30, detectorClosed: true)])) == [.eyesHalfClosed])
+    // Background faces don't count.
+    #expect(issues(analysis("guest", faces: [face(), face(eyes: 0.05, primary: false, detectorClosed: true)])).isEmpty)
 }
 
 @Test func faceExposureAndFramingChecks() {
@@ -307,7 +350,7 @@ func issues(_ photo: PhotoAnalysis, _ settings: CullSettings = CullSettings()) -
     let result = Culler.cull([
         analysis("3.jpg", seconds: 2, sharpness: 400),
         analysis("1.jpg", seconds: 0, sharpness: 600),
-        analysis("2.jpg", seconds: 1, faces: [face(eyes: 0.05)]),   // sharpest, but blinking
+        analysis("2.jpg", seconds: 1, faces: [face(eyes: 0.05, detectorClosed: true)]),   // sharpest, but blinking
         analysis("2b.jpg", seconds: 1.5, sharpness: 2000, noise: 9, horizon: 4),  // sharpest, but flawed
         analysis("4.jpg", seconds: 3, sharpness: 5, print: [9, 9]),  // different scene, blurry
     ], settings: CullSettings())
@@ -411,14 +454,14 @@ extension CGImageSource {
 // MARK: - Settings
 
 @Test func settingsOverridesAndTypos() throws {
-    let settings = try CullSettings.load(from: Data(#"{"eyeClosedThreshold": 0.15, "picksPerGroup": 2}"#.utf8))
+    let settings = try CullSettings.load(from: Data(#"{"blinkRatio": 0.5, "picksPerGroup": 2}"#.utf8))
     var expected = CullSettings()
-    expected.eyeClosedThreshold = 0.15
+    expected.blinkRatio = 0.5
     expected.picksPerGroup = 2
     #expect(settings == expected)
 
     #expect(throws: CullSettings.LoadError.self) {
-        try CullSettings.load(from: Data(#"{"eyeCloseThreshold": 0.15}"#.utf8))
+        try CullSettings.load(from: Data(#"{"blinkRation": 0.5}"#.utf8))
     }
 }
 
@@ -457,7 +500,7 @@ func photo(_ result: CullResult, _ name: String) -> CulledPhoto {
 @Test func everyPhotoGetsAReason() {
     let result = Culler.cull([
         analysis("1.jpg", seconds: 0),
-        analysis("2.jpg", seconds: 1, faces: [face(eyes: 0.05, sharpness: 20)]),
+        analysis("2.jpg", seconds: 1, faces: [face(eyes: 0.05, sharpness: 20, detectorClosed: true)]),
         analysis("3.jpg", seconds: 2, sharpness: 500, noise: 9),
         analysis("4.jpg", seconds: 3, print: [9, 9]),
     ], settings: CullSettings())
@@ -509,7 +552,7 @@ func photo(_ result: CullResult, _ name: String) -> CulledPhoto {
 
 // MARK: - Expressions, framing, sneak peeks and updates
 
-@Test func smilesAndConfirmedBlinks() {
+@Test func smilesCount() {
     var smiling = face()
     smiling.isSmiling = true
     var straight = face()
@@ -520,15 +563,8 @@ func photo(_ result: CullResult, _ name: String) -> CulledPhoto {
     #expect(serious.breakdown.expression == 0)
     #expect(happy.score > serious.score)
 
-    // Narrow eyes alone are only half closed; with Core Image agreeing, a blink.
-    var narrow = face(eyes: 0.22)
-    #expect(issues(analysis("c", faces: [narrow])) == [.eyesHalfClosed])
-    narrow.detectorEyesClosed = true
-    #expect(issues(analysis("d", faces: [narrow])) == [.eyesClosed])
-    // Core Image alone doesn't override clearly open eyes.
-    var open = face(eyes: 0.32)
-    open.detectorEyesClosed = true
-    #expect(issues(analysis("e", faces: [open])).isEmpty)
+    // Smiling narrows eyes; that's never a blink.
+    #expect(issues(analysis("c", faces: [face(eyes: 0.16, smiling: true)])).isEmpty)
 }
 
 func framed(horizon: Double? = nil, subject: CGRect? = nil) -> PhotoAnalysis {

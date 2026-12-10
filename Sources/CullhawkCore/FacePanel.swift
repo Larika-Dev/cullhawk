@@ -12,40 +12,9 @@ public struct FaceTrack: Sendable, Encodable, Equatable {
 /// (best first), one column per person, so blinks and missed focus are easy
 /// to compare.
 public enum FacePanel {
-    /// Matches primary faces across the group by position: in a burst people
-    /// barely move between frames. People are ordered left to right.
+    /// Each person in the group, left to right, matched across frames by position.
     public static func tracks(for group: PhotoGroup, in result: CullResult) -> [FaceTrack] {
-        let photos = group.ranked.map { result.photos[$0].analysis }
-        let primary = photos.map { photo in photo.faces.indices.filter { photo.faces[$0].isPrimary } }
-
-        // Seed people from the frame where the most faces were found.
-        guard let seedPhoto = primary.indices.max(by: { primary[$0].count < primary[$1].count }) else { return [] }
-        let seeds = primary[seedPhoto].sorted {
-            photos[seedPhoto].faces[$0].boundingBox.midX < photos[seedPhoto].faces[$1].boundingBox.midX
-        }
-
-        var tracks = seeds.map { _ in FaceTrack(faces: Array(repeating: nil, count: photos.count)) }
-        for (p, photo) in photos.enumerated() {
-            // Greedy: closest pairs first, each face used once.
-            var pairs: [(seed: Int, face: Int, distance: Double)] = []
-            for (t, seed) in seeds.enumerated() {
-                let box = photos[seedPhoto].faces[seed].boundingBox
-                for f in primary[p] {
-                    let other = photo.faces[f].boundingBox
-                    let distance = hypot(box.midX - other.midX, box.midY - other.midY)
-                    // Further than a face width away is someone else.
-                    if distance < max(box.width, other.width) { pairs.append((t, f, distance)) }
-                }
-            }
-            var usedSeeds = Set<Int>(), usedFaces = Set<Int>()
-            for pair in pairs.sorted(by: { $0.distance < $1.distance })
-            where !usedSeeds.contains(pair.seed) && !usedFaces.contains(pair.face) {
-                tracks[pair.seed].faces[p] = pair.face
-                usedSeeds.insert(pair.seed)
-                usedFaces.insert(pair.face)
-            }
-        }
-        return tracks
+        FaceTracker.track(group.ranked.map { result.photos[$0].analysis.faces }).map(FaceTrack.init(faces:))
     }
 
     /// Renders the panel, or nil when the group has no faces. A stripe at the

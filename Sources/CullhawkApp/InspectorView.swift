@@ -13,8 +13,7 @@ struct InspectorView: View {
                     decision(photo)
                     ScoreCard(assessment: photo.assessment)
                     if !photo.assessment.issues.isEmpty { issues(photo) }
-                    let faces = photo.analysis.faces.filter(\.isPrimary)
-                    if !faces.isEmpty { FacesSection(photo: photo, faces: faces) }
+                    if photo.analysis.faces.contains(where: \.isPrimary) { FacesSection(photo: photo) }
                     DetailsSection(photo: photo)
                 }
                 .padding(16)
@@ -170,14 +169,19 @@ private struct ScoreCard: View {
 private struct FacesSection: View {
     @Environment(CullSession.self) private var session
     let photo: CulledPhoto
-    let faces: [FaceResult]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("Faces")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
-                ForEach(Array(faces.enumerated()), id: \.offset) { _, face in
-                    FaceThumb(url: photo.id, face: face, settings: session.settings)
+                let states = photo.assessment.eyeStates
+                ForEach(photo.analysis.faces.indices.filter { photo.analysis.faces[$0].isPrimary }, id: \.self) { index in
+                    FaceThumb(
+                        url: photo.id,
+                        face: photo.analysis.faces[index],
+                        eyes: states.indices.contains(index) ? states[index] : nil,
+                        settings: session.settings
+                    )
                 }
             }
         }
@@ -187,11 +191,11 @@ private struct FacesSection: View {
 private struct FaceThumb: View {
     let url: URL
     let face: FaceResult
+    let eyes: EyeState?
     let settings: CullSettings
     @State private var crop: CGImage?
 
     var body: some View {
-        let eyes = face.eyeOpenness(profileYaw: settings.profileYaw)
         let sharp = Scoring.sharpnessScore(face.focusSharpness, settings: settings)
         VStack(spacing: 5) {
             ZStack {
@@ -205,8 +209,9 @@ private struct FaceThumb: View {
             .frame(height: 88)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             HStack(spacing: 6) {
-                indicator("eye", ok: eyes.map { $0 >= settings.eyeHalfClosedThreshold } ?? true,
-                          help: eyes.map { String(format: "Eye openness %.2f", $0) } ?? "Eyes not found")
+                indicator("eye", ok: eyes != .closed && eyes != .halfClosed, help: eyes.map {
+                    $0 == .closed ? "Eyes closed" : $0 == .halfClosed ? "Eyes half closed" : "Eyes open"
+                } ?? "Eyes not found")
                 indicator("scope", ok: sharp >= settings.subjectBlurScore,
                           help: String(format: "Focus %.0f%%", sharp * 100))
                 if face.isSmiling == true {

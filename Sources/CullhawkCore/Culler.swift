@@ -139,9 +139,17 @@ public enum Culler {
             settings: settings
         )
 
-        var photos = ordered.map {
+        // Each person's eyes are judged against their own other frames of the moment.
+        var eyeBaselines = [[Int: Double]](repeating: [:], count: ordered.count)
+        for members in groups {
+            let baselines = EyeCheck.baselines(for: members.map { ordered[$0].faces }, settings: settings)
+            for (member, baseline) in zip(members, baselines) { eyeBaselines[member] = baseline }
+        }
+
+        var photos = ordered.indices.map { i in
             CulledPhoto(
-                analysis: $0, assessment: Scoring.assess($0, settings: settings),
+                analysis: ordered[i],
+                assessment: Scoring.assess(ordered[i], settings: settings, eyeBaselines: eyeBaselines[i]),
                 group: 0, rank: 0, decision: .reject, reason: ""
             )
         }
