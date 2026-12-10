@@ -1,5 +1,5 @@
-// Draws Cullhawk's app icon (a hawk's eye under a hard brow, matching
-// HawkMark in the app) into an .iconset folder for `iconutil`.
+// Draws Cullhawk's app icon (a hawk's head in profile, white on black with an
+// orange beak, matching HawkMark in the app) into an .iconset folder for `iconutil`.
 // Usage: swift scripts/make-icon.swift <output.iconset>
 import CoreGraphics
 import Foundation
@@ -12,12 +12,36 @@ func color(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor {
     CGColor(srgbRed: r, green: g, blue: b, alpha: a)
 }
 
+/// The logo's shapes, in its 1024 × 1024 artboard with a top-left origin.
+func logo() -> (head: CGPath, beak: CGPath, notch: CGPath) {
+    let head = CGMutablePath()
+    head.move(to: CGPoint(x: 955, y: 446))
+    head.addCurve(to: CGPoint(x: 330, y: 382), control1: CGPoint(x: 760, y: 378), control2: CGPoint(x: 520, y: 356))
+    head.addCurve(to: CGPoint(x: 98, y: 582), control1: CGPoint(x: 198, y: 400), control2: CGPoint(x: 108, y: 470))
+    head.addCurve(to: CGPoint(x: 152, y: 800), control1: CGPoint(x: 92, y: 662), control2: CGPoint(x: 112, y: 732))
+    head.addCurve(to: CGPoint(x: 262, y: 612), control1: CGPoint(x: 160, y: 720), control2: CGPoint(x: 196, y: 652))
+    head.addCurve(to: CGPoint(x: 318, y: 570), control1: CGPoint(x: 292, y: 594), control2: CGPoint(x: 308, y: 580))
+    head.addLine(to: CGPoint(x: 862, y: 490))
+    head.closeSubpath()
+    let beak = CGMutablePath()
+    beak.move(to: CGPoint(x: 332, y: 580))
+    beak.addLine(to: CGPoint(x: 844, y: 508))
+    beak.addCurve(to: CGPoint(x: 332, y: 580), control1: CGPoint(x: 730, y: 700), control2: CGPoint(x: 480, y: 770))
+    beak.closeSubpath()
+    let notch = CGMutablePath()
+    notch.move(to: CGPoint(x: 488, y: 556))
+    notch.addLine(to: CGPoint(x: 548, y: 548))
+    notch.addLine(to: CGPoint(x: 516, y: 690))
+    notch.closeSubpath()
+    return (head, beak, notch)
+}
+
 func render(_ px: Int) -> CGImage {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     let s = Double(px)
-    // Work top-down, like the SwiftUI version.
+    // Work top-down, like the artwork.
     ctx.translateBy(x: 0, y: s)
     ctx.scaleBy(x: 1, y: -1)
 
@@ -25,57 +49,32 @@ func render(_ px: Int) -> CGImage {
     let inset = s * 100 / 1024
     let tile = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
     let t = tile.width
-    let tilePath = CGPath(roundedRect: tile, cornerWidth: t * 0.225, cornerHeight: t * 0.225, transform: nil)
+    let tilePath = CGPath(roundedRect: tile, cornerWidth: t * 228 / 1024, cornerHeight: t * 228 / 1024, transform: nil)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: s * 0.012), blur: s * 0.03, color: color(0, 0, 0, 0.35))
+    ctx.setShadow(offset: CGSize(width: 0, height: s * 0.012), blur: s * 0.03, color: color(0, 0, 0, 0.45))
     ctx.addPath(tilePath)
-    ctx.setFillColor(color(0.1, 0.1, 0.14))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    ctx.saveGState()
-    ctx.addPath(tilePath)
-    ctx.clip()
-    let background = CGGradient(colorsSpace: space, colors: [color(0.18, 0.17, 0.25), color(0.05, 0.05, 0.08)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(background, start: CGPoint(x: 0, y: tile.minY), end: CGPoint(x: 0, y: tile.maxY), options: [])
-    // A warm glow behind the eye.
-    let glow = CGGradient(colorsSpace: space, colors: [color(0.96, 0.62, 0.18, 0.35), color(0.96, 0.62, 0.18, 0)] as CFArray, locations: [0, 1])!
-    let center = CGPoint(x: tile.midX, y: tile.midY + t * 0.06)
-    ctx.drawRadialGradient(glow, startCenter: center, startRadius: 0, endCenter: center, endRadius: t * 0.55, options: [])
-
-    // Eye white: an almond pointed at both ends.
-    let eye = CGRect(x: center.x - t * 0.33, y: center.y - t * 0.17, width: t * 0.66, height: t * 0.34)
-    let almond = CGMutablePath()
-    almond.move(to: CGPoint(x: eye.minX, y: eye.midY))
-    almond.addQuadCurve(to: CGPoint(x: eye.maxX, y: eye.midY), control: CGPoint(x: eye.midX, y: eye.minY - eye.height * 0.5))
-    almond.addQuadCurve(to: CGPoint(x: eye.minX, y: eye.midY), control: CGPoint(x: eye.midX, y: eye.maxY + eye.height * 0.5))
-    ctx.addPath(almond)
-    ctx.setFillColor(color(0.98, 0.95, 0.88))
-    ctx.fillPath()
-
-    // Iris and pupil, clipped to the eye.
-    ctx.saveGState()
-    ctx.addPath(almond)
-    ctx.clip()
-    let iris = CGGradient(colorsSpace: space, colors: [color(1, 0.78, 0.3), color(0.96, 0.62, 0.18), color(0.7, 0.36, 0.06)] as CFArray, locations: [0, 0.6, 1])!
-    ctx.drawRadialGradient(iris, startCenter: center, startRadius: 0, endCenter: center, endRadius: t * 0.15, options: [])
     ctx.setFillColor(color(0, 0, 0))
-    ctx.fillEllipse(in: CGRect(x: center.x - t * 0.065, y: center.y - t * 0.065, width: t * 0.13, height: t * 0.13))
-    ctx.setFillColor(color(1, 1, 1, 0.9))
-    ctx.fillEllipse(in: CGRect(x: center.x + t * 0.035 - t * 0.0225, y: center.y - t * 0.035 - t * 0.0225, width: t * 0.045, height: t * 0.045))
-    ctx.restoreGState()
-
-    // Brow: a wedge that hoods the eye.
-    let brow = CGRect(x: tile.midX - t * 0.41, y: center.y - t * 0.28, width: t * 0.82, height: t * 0.3)
-    let wedge = CGMutablePath()
-    wedge.move(to: CGPoint(x: brow.minX, y: brow.minY + brow.height * 0.15))
-    wedge.addLine(to: CGPoint(x: brow.maxX, y: brow.minY + brow.height * 0.55))
-    wedge.addQuadCurve(to: CGPoint(x: brow.minX + brow.width * 0.12, y: brow.maxY), control: CGPoint(x: brow.midX, y: brow.maxY - brow.height * 0.02))
-    wedge.closeSubpath()
-    ctx.addPath(wedge)
-    ctx.setFillColor(color(0.05, 0.05, 0.08))
     ctx.fillPath()
     ctx.restoreGState()
+
+    ctx.saveGState()
+    ctx.addPath(tilePath)
+    ctx.clip()
+    ctx.translateBy(x: tile.minX, y: tile.minY)
+    ctx.scaleBy(x: t / 1024, y: t / 1024)
+    let shapes = logo()
+    for (path, fill) in [(shapes.head, color(1, 1, 1)), (shapes.beak, color(1, 0.416, 0)), (shapes.notch, color(0, 0, 0))] {
+        ctx.addPath(path)
+        ctx.setFillColor(fill)
+        ctx.fillPath()
+    }
+    ctx.restoreGState()
+
+    // A faint edge so the black tile holds its shape on a dark Dock.
+    ctx.addPath(tilePath)
+    ctx.setStrokeColor(color(1, 1, 1, 0.12))
+    ctx.setLineWidth(max(1, s / 512))
+    ctx.strokePath()
 
     return ctx.makeImage()!
 }

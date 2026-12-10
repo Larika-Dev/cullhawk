@@ -27,6 +27,8 @@ struct ExportSheet: View {
             .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
         }
         .frame(width: 520, height: 640)
+        .background(Theme.sheet)
+        .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
         .interactiveDismissDisabled(stage == .writing)
     }
@@ -34,10 +36,10 @@ struct ExportSheet: View {
     private var options: some View {
         VStack(spacing: 20) {
             Image(systemName: "square.and.arrow.up.on.square")
-                .font(.system(size: 40))
+                .font(.brand(size: 40))
                 .foregroundStyle(Theme.accent.gradient)
             VStack(spacing: 6) {
-                Text("Hand off your cull").font(.title2.weight(.semibold))
+                Text("Hand off your cull").font(.brand(.title2, .semibold))
                 Text("Ratings and labels are written next to your photos, where your editing app reads them on import.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -83,6 +85,7 @@ struct ExportSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             .disabled(stage != .options)
 
@@ -115,7 +118,7 @@ struct ExportSheet: View {
             Spacer()
             Text(label).foregroundStyle(.secondary)
         }
-        .font(.callout)
+        .font(.brand(.callout))
     }
 
     private var writing: some View {
@@ -128,11 +131,11 @@ struct ExportSheet: View {
     private var done: some View {
         VStack(spacing: 18) {
             Image(systemName: summary.failures.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 54))
+                .font(.brand(size: 54))
                 .foregroundStyle(summary.failures.isEmpty ? Theme.pick : Theme.warning)
                 .symbolEffect(.bounce, value: stage)
             Text(summary.failures.isEmpty ? "Ready for \(target == .lightroom ? "Lightroom" : target.title)" : "Mostly done")
-                .font(.title2.weight(.semibold))
+                .font(.brand(.title2, .semibold))
             VStack(spacing: 4) {
                 if summary.sidecars > 0 { Text("\(summary.sidecars.formatted()) sidecars written") }
                 if summary.embedded > 0 { Text("\(summary.embedded.formatted()) files updated") }
@@ -150,7 +153,7 @@ struct ExportSheet: View {
                  : tone || !styleID.isEmpty || framing != .none
                  ? "Already imported? Metadata › Read Metadata from Files replaces Lightroom’s own edits with these, so only use it on photos you haven’t edited, or choose Metadata › Save Metadata to Files before exporting so Cullhawk can see your edits and leave them alone."
                  : "Already imported? In Lightroom, select the photos and choose Metadata › Read Metadata from Files.")
-                .font(.caption)
+                .font(.brand(.caption))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)

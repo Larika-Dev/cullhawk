@@ -17,6 +17,8 @@ cp "$BIN" "$APP/Contents/MacOS/Cullhawk"
 
 swift scripts/make-icon.swift "$WORK/AppIcon.iconset"
 iconutil -c icns "$WORK/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
+# Roboto Condensed and its licence (SIL OFL 1.1), registered by the app at launch.
+cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

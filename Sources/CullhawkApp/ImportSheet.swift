@@ -31,6 +31,8 @@ struct ImportSheet: View {
         }
         .frame(width: 560, height: 600)
         .padding(24)
+        .background(Theme.sheet)
+        .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
         .interactiveDismissDisabled(stage == .copying)
         .onAppear { if sources.isEmpty { sources = Self.mountedCards() } }
@@ -45,9 +47,9 @@ struct ImportSheet: View {
         VStack(spacing: 16) {
             VStack(spacing: 6) {
                 Image(systemName: "sdcard")
-                    .font(.system(size: 36))
+                    .font(.brand(size: 36))
                     .foregroundStyle(Theme.accent.gradient)
-                Text("Import from cards").font(.title2.weight(.semibold))
+                Text("Import from cards").font(.brand(.title2, .semibold))
                 Text("Copies every photo into one shoot folder, numbered in the order they were taken across all cards. Backup copies from a second card slot are copied once.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -85,7 +87,7 @@ struct ImportSheet: View {
                     }
                     TextField("Name", text: $template)
                     Text(Importer.tokens.map { "\($0.token) \($0.meaning)" }.joined(separator: " · "))
-                        .font(.caption)
+                        .font(.brand(.caption))
                         .foregroundStyle(.secondary)
                     Toggle("Start culling when the copy is done", isOn: $opensShoot)
                 } header: {
@@ -96,6 +98,7 @@ struct ImportSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             HStack {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
@@ -121,7 +124,7 @@ struct ImportSheet: View {
                     Text("\(plan.duplicates.count.formatted()) backup copies skipped").foregroundStyle(.secondary)
                 }
                 Text(plan.items.prefix(3).map(\.destination.lastPathComponent).joined(separator: ", ") + (plan.items.count > 3 ? "…" : ""))
-                    .font(.caption.monospaced())
+                    .font(.brand(.caption))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -148,17 +151,17 @@ struct ImportSheet: View {
     private var finished: some View {
         VStack(spacing: 16) {
             Image(systemName: failures.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 54))
+                .font(.brand(size: 54))
                 .foregroundStyle(failures.isEmpty ? Theme.pick : Theme.warning)
                 .symbolEffect(.bounce, value: stage)
-            Text("\((done - failures.count).formatted()) files copied").font(.title2.weight(.semibold))
+            Text("\((done - failures.count).formatted()) files copied").font(.brand(.title2, .semibold))
             if !failures.isEmpty {
                 Text("\(failures.count) couldn’t be copied")
                     .foregroundStyle(Theme.reject)
                     .help(failures.prefix(10).joined(separator: "\n"))
             }
             Text("Every copy was checked against the original’s size. Keep the cards until you’ve backed the shoot up.")
-                .font(.caption)
+                .font(.brand(.caption))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             HStack {

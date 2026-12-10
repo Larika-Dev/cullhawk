@@ -8,6 +8,10 @@ struct CullhawkApp: App {
     @State private var session = CullSession()
     @State private var updates = Updates()
 
+    init() {
+        Fonts.register()
+    }
+
     var body: some Scene {
         Window("Cullhawk", id: "main") {
             RootView()
@@ -33,6 +37,8 @@ struct CullhawkApp: App {
                 .environment(session)
                 .environment(updates)
                 .tint(Theme.accent)
+                .font(.brand(.body))
+                .preferredColorScheme(.dark)
         }
     }
 }

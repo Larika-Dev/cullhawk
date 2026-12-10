@@ -27,6 +27,8 @@ struct MaskSheet: View {
         }
         .frame(width: 460, height: 400)
         .padding(24)
+        .background(Theme.sheet)
+        .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
         .interactiveDismissDisabled(stage == .writing)
     }
@@ -34,10 +36,10 @@ struct MaskSheet: View {
     private var options: some View {
         VStack(spacing: 18) {
             Image(systemName: "person.and.background.dotted")
-                .font(.system(size: 40))
+                .font(.brand(size: 40))
                 .foregroundStyle(Theme.accent.gradient)
             VStack(spacing: 6) {
-                Text("Subject masks").font(.title2.weight(.semibold))
+                Text("Subject masks").font(.brand(.title2, .semibold))
                 Text("Save a mask of each pick: white where the subject is, black behind. Use them in Photoshop, Affinity or Capture One. Lightroom can’t load masks from files, so it makes its own.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -49,6 +51,7 @@ struct MaskSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             HStack {
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -79,10 +82,10 @@ struct MaskSheet: View {
     private var finished: some View {
         VStack(spacing: 16) {
             Image(systemName: summary.failures.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 54))
+                .font(.brand(size: 54))
                 .foregroundStyle(summary.failures.isEmpty ? Theme.pick : Theme.warning)
                 .symbolEffect(.bounce, value: stage)
-            Text("\(summary.masks.formatted()) masks saved").font(.title2.weight(.semibold))
+            Text("\(summary.masks.formatted()) masks saved").font(.brand(.title2, .semibold))
             if summary.skipped > 0 {
                 Text("\(summary.skipped.formatted()) had no \(kind == .people ? "people" : "clear subject") to mask")
                     .foregroundStyle(.secondary)

@@ -36,7 +36,7 @@ struct BrowserView: View {
                 }
             }
         }
-        .background(.background)
+        .background(Theme.ink)
     }
 }
 
@@ -64,10 +64,11 @@ private struct MomentRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Moment \(moment.id + 1)")
-                    .font(.headline)
+                Text("MOMENT \(moment.id + 1)")
+                    .font(.brand(.headline, .bold))
+                    .kerning(0.8)
                 Text(details)
-                    .font(.subheadline)
+                    .font(.brand(.subheadline))
                     .foregroundStyle(.secondary)
                 Spacer()
             }
@@ -86,12 +87,12 @@ private struct MomentRow: View {
         }
         .padding(14)
         .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.primary.opacity(isCurrent ? 0.06 : 0.03))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(isCurrent ? 0.07 : 0.035))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(isCurrent ? 0.10 : 0.04))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isCurrent ? Theme.accent.opacity(0.55) : Color.white.opacity(0.05))
         }
         .animation(Theme.snappy, value: isCurrent)
     }
@@ -160,7 +161,7 @@ struct ThumbnailCell: View {
                         .help(issue.title)
                 }
             }
-            .font(.caption)
+            .font(.brand(.caption))
             .foregroundStyle(isSelected ? .primary : .secondary)
             .frame(width: size, alignment: .leading)
         }
@@ -185,14 +186,14 @@ struct ThumbnailCell: View {
         HStack(spacing: 4) {
             if decision != .alternate {
                 Image(systemName: decision.symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.brand(size: 15, .semibold))
                     .foregroundStyle(.white, decision.color)
                     .symbolEffect(.bounce, value: decision)
                     .transition(.scale.combined(with: .opacity))
             }
             if isBest && decision == .pick {
                 Text("BEST")
-                    .font(.system(size: 9, weight: .heavy))
+                    .font(.brand(size: 9, .heavy))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(Theme.pick, in: Capsule())
@@ -200,7 +201,7 @@ struct ThumbnailCell: View {
             }
             if session.isOverridden(photo) {
                 Image(systemName: "hand.point.up.left.fill")
-                    .font(.system(size: 10))
+                    .font(.brand(size: 10))
                     .foregroundStyle(.white)
                     .padding(3)
                     .background(.black.opacity(0.45), in: Circle())
@@ -212,7 +213,7 @@ struct ThumbnailCell: View {
 
     private var score: some View {
         Text("\(Int(photo.assessment.score.rounded()))")
-            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .font(.brand(size: 11, .bold))
             .monospacedDigit()
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

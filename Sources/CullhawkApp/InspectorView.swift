@@ -38,12 +38,12 @@ struct InspectorView: View {
                 .onTapGesture(count: 2) { withAnimation(Theme.bouncy) { session.isLoupePresented = true } }
                 .help("Double-click to open in the loupe")
             Text(photo.id.lastPathComponent)
-                .font(.headline)
+                .font(.brand(.headline))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let date = photo.analysis.captureDate {
                 Text(date.formatted(date: .abbreviated, time: .standard))
-                    .font(.caption)
+                    .font(.brand(.caption))
                     .foregroundStyle(.secondary)
             }
         }
@@ -56,7 +56,7 @@ struct InspectorView: View {
                 Image(systemName: "text.bubble")
                     .foregroundStyle(Theme.accent)
                 Text(photo.reason)
-                    .font(.callout)
+                    .font(.brand(.callout))
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
@@ -74,7 +74,7 @@ struct InspectorView: View {
                     }
                     .controlSize(.small)
                 }
-                .font(.caption)
+                .font(.brand(.caption))
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -101,7 +101,7 @@ private struct SectionHeader: View {
 
     var body: some View {
         Text(title.uppercased())
-            .font(.caption.weight(.semibold))
+            .font(.brand(.caption, .semibold))
             .foregroundStyle(.secondary)
             .kerning(0.6)
             .padding(.bottom, 2)
@@ -128,7 +128,7 @@ private struct ScoreCard: View {
                         .stroke(color(assessment.score / 100), style: StrokeStyle(lineWidth: 7, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(Int(assessment.score.rounded()))")
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .font(.brand(size: 24, .bold))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: assessment.score))
                 }
@@ -139,7 +139,7 @@ private struct ScoreCard: View {
                         if let value {
                             HStack(spacing: 8) {
                                 Text(name)
-                                    .font(.caption)
+                                    .font(.brand(.caption))
                                     .foregroundStyle(.secondary)
                                     .frame(width: 74, alignment: .leading)
                                 GeometryReader { proxy in
@@ -216,13 +216,13 @@ private struct FaceThumb: View {
                           help: String(format: "Focus %.0f%%", sharp * 100))
                 if face.isSmiling == true {
                     Image(systemName: "face.smiling")
-                        .font(.caption.weight(.semibold))
+                        .font(.brand(.caption, .semibold))
                         .foregroundStyle(Theme.accent)
                         .help("Smiling")
                 }
                 if let quality = face.captureQuality {
                     Text("\(Int(quality * 100))")
-                        .font(.caption2.weight(.semibold))
+                        .font(.brand(.caption2, .semibold))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                         .help("Vision face quality")
@@ -238,7 +238,7 @@ private struct FaceThumb: View {
 
     private func indicator(_ symbol: String, ok: Bool, help: String) -> some View {
         Image(systemName: ok ? symbol : "\(symbol).slash")
-            .font(.caption.weight(.semibold))
+            .font(.brand(.caption, .semibold))
             .foregroundStyle(ok ? Theme.pick : Theme.reject)
             .help(help)
     }
@@ -274,7 +274,7 @@ private struct DetailsSection: View {
                 }
                 row("Faces", "\(a.faces.filter(\.isPrimary).count) main, \(a.faces.count) total")
             }
-            .font(.caption)
+            .font(.brand(.caption))
             let people = session.people(in: photo)
             if !people.isEmpty {
                 FlowLayout(spacing: 6) {
@@ -286,7 +286,7 @@ private struct DetailsSection: View {
                                 PersonAvatar(person: person, diameter: 18)
                                 Text(person.title)
                             }
-                            .font(.caption.weight(.medium))
+                            .font(.brand(.caption, .medium))
                             .padding(.trailing, 7)
                             .padding(.leading, 2)
                             .padding(.vertical, 2)

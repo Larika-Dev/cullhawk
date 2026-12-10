@@ -12,13 +12,15 @@ struct WelcomeView: View {
             VStack(spacing: 30) {
                 VStack(spacing: 14) {
                     HawkMark()
-                        .frame(width: 108)
+                        .frame(width: 116)
                         .scaleEffect(appeared ? 1 : 0.8)
                         .rotationEffect(.degrees(appeared ? 0 : -8))
-                    Text("Cullhawk")
-                        .font(.system(size: 42, weight: .bold, design: .rounded))
+                    Text("CULLHAWK")
+                        .font(.brand(size: 60, .bold))
+                        .kerning(4)
+                        .padding(.top, 4)
                     Text("Drop a shoot. Get the best frame of every moment.")
-                        .font(.title3)
+                        .font(.brand(.title3))
                         .foregroundStyle(.secondary)
                 }
                 .opacity(appeared ? 1 : 0)
@@ -30,8 +32,10 @@ struct WelcomeView: View {
                         session.isImportPresented = true
                     } label: {
                         Label("Import from cards", systemImage: "sdcard")
+                            .font(.brand(.callout, .medium))
+                            .foregroundStyle(Theme.accent)
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.plain)
                     .help("Copy and rename photos from memory cards, then cull them (⇧⌘I)")
                 }
                 .opacity(appeared ? 1 : 0)
@@ -49,11 +53,11 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomTrailing) {
             Text(CullhawkVersion.displayName)
-                .font(.caption)
+                .font(.brand(.caption))
                 .foregroundStyle(.tertiary)
                 .padding(14)
         }
-        .background(.background)
+        .background(Theme.ink)
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) ?? urls.first?.deletingLastPathComponent() else { return false }
             session.open(folder)
@@ -92,32 +96,33 @@ private struct DropZone: View {
         Button(action: choose) {
             VStack(spacing: 12) {
                 Image(systemName: isTargeted ? "arrow.down.circle.fill" : "photo.stack")
-                    .font(.system(size: 34, weight: .medium))
+                    .font(.brand(size: 34, .medium))
                     .foregroundStyle(isTargeted ? Theme.accent : .secondary)
                     .contentTransition(.symbolEffect(.replace))
                     .symbolEffect(.bounce, value: isTargeted)
-                Text(isTargeted ? "Release to start culling" : "Drop a folder of photos here")
-                    .font(.headline)
+                Text(isTargeted ? "RELEASE TO START CULLING" : "DROP A FOLDER OF PHOTOS HERE")
+                    .font(.brand(.headline, .bold))
+                    .kerning(1.2)
                     .contentTransition(.opacity)
                 HStack(spacing: 4) {
                     Text("or")
                     Text("choose a folder…").foregroundStyle(Theme.accent)
-                    Text("⌘O").foregroundStyle(.tertiary).font(.callout.monospaced())
+                    Text("⌘O").foregroundStyle(.tertiary).font(.brand(.callout))
                 }
-                .font(.callout)
+                .font(.brand(.callout))
                 .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 38)
             .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(isTargeted ? Theme.accent.opacity(0.10) : Color.primary.opacity(isHovering ? 0.05 : 0.03))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(isTargeted ? Theme.accent.opacity(0.12) : Color.white.opacity(isHovering ? 0.06 : 0.035))
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        isTargeted ? Theme.accent : Color.secondary.opacity(isHovering ? 0.55 : 0.35),
-                        style: StrokeStyle(lineWidth: isTargeted ? 2.5 : 1.5, dash: isTargeted ? [] : [7, 6])
+                        isTargeted || isHovering ? Theme.accent : Color.white.opacity(0.22),
+                        style: StrokeStyle(lineWidth: isTargeted ? 2.5 : 1.5, dash: isTargeted ? [] : [8, 6])
                     )
             }
             .scaleEffect(isTargeted ? 1.03 : (isHovering ? 1.01 : 1))
@@ -135,8 +140,9 @@ private struct RecentShoots: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Recent shoots")
-                .font(.subheadline.weight(.semibold))
+            Text("RECENT SHOOTS")
+                .font(.brand(.subheadline, .bold))
+                .kerning(1)
                 .foregroundStyle(.secondary)
                 .padding(.leading, 10)
             VStack(spacing: 2) {
@@ -159,9 +165,9 @@ private struct RecentRow: View {
                 Image(systemName: "folder.fill")
                     .foregroundStyle(Theme.accent.gradient)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(folder.lastPathComponent).font(.body.weight(.medium))
+                    Text(folder.lastPathComponent).font(.brand(.body, .medium))
                     Text(folder.deletingLastPathComponent().path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                        .font(.caption)
+                        .font(.brand(.caption))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)

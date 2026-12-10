@@ -2,11 +2,16 @@ import CullhawkCore
 import SwiftUI
 
 enum Theme {
-    /// Hawk amber.
-    static let accent = Color(red: 0.96, green: 0.62, blue: 0.18)
-    static let pick = Color(red: 0.24, green: 0.78, blue: 0.42)
-    static let reject = Color(red: 0.92, green: 0.30, blue: 0.26)
-    static let warning = Color(red: 0.98, green: 0.68, blue: 0.20)
+    /// The beak in the logo.
+    static let accent = Color(red: 1, green: 0.416, blue: 0)
+    static let pick = Color(red: 0.2, green: 0.8, blue: 0.45)
+    /// Crimson, so a reject never reads as the orange accent.
+    static let reject = Color(red: 0.94, green: 0.22, blue: 0.33)
+    static let warning = Color(red: 1, green: 0.78, blue: 0.2)
+    /// The logo's black, for full-window backgrounds.
+    static let ink = Color(red: 0.035, green: 0.035, blue: 0.04)
+    /// Solid sheet background, a step up from `ink`.
+    static let sheet = Color(red: 0.075, green: 0.075, blue: 0.085)
 
     static let snappy = Animation.snappy(duration: 0.22)
     static let smooth = Animation.smooth(duration: 0.35)
@@ -90,7 +95,7 @@ struct Chip: View {
             if let symbol { Image(systemName: symbol).imageScale(.small) }
             Text(text)
         }
-        .font(.caption.weight(.medium))
+        .font(.brand(.caption, .medium))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .foregroundStyle(color)

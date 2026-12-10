@@ -33,7 +33,7 @@ struct LoupeView: View {
         return HStack(spacing: 14) {
             Button(action: close) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.brand(size: 13, .bold))
                     .frame(width: 28, height: 28)
                     .background(.white.opacity(0.1), in: Circle())
             }
@@ -41,9 +41,9 @@ struct LoupeView: View {
             .help("Close (Space or Esc)")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(photo.id.lastPathComponent).font(.headline)
+                Text(photo.id.lastPathComponent).font(.brand(.headline))
                 Text("Moment \(photo.group + 1) · #\(photo.rank) of \(moment.count) · score \(Int(photo.assessment.score.rounded()))")
-                    .font(.caption)
+                    .font(.brand(.caption))
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
             }
@@ -84,7 +84,7 @@ struct LoupeView: View {
     private func footer(_ photo: CulledPhoto) -> some View {
         VStack(spacing: 10) {
             Text(photo.reason)
-                .font(.callout)
+                .font(.brand(.callout))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .contentTransition(.opacity)
@@ -114,7 +114,7 @@ private struct Filmstrip: View {
                             .overlay(alignment: .topLeading) {
                                 if decision != .alternate {
                                     Image(systemName: decision.symbol)
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(.brand(size: 11, .bold))
                                         .foregroundStyle(.white, decision.color)
                                         .padding(3)
                                 }
@@ -297,7 +297,7 @@ private struct CropGuide: View {
             thirds.stroke(.white.opacity(0.35), lineWidth: 1 / scale)
             box.stroke(.white, lineWidth: 1.5 / scale)
             Text(caption)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.brand(size: 11, .semibold))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(.black.opacity(0.6), in: Capsule())
@@ -345,7 +345,7 @@ private struct FaceBox: View {
                             Label("smiling", systemImage: "face.smiling")
                         }
                     }
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.brand(size: 10, .semibold))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(color, in: Capsule())
@@ -374,7 +374,7 @@ struct DecisionControl: View {
                     session.decide(decision, advance: false)
                 } label: {
                     Label(decision.title, systemImage: decision.symbol)
-                        .font(.callout.weight(.medium))
+                        .font(.brand(.callout, .medium))
                         .labelStyle(.titleAndIcon)
                         .lineLimit(1)
                         .fixedSize()

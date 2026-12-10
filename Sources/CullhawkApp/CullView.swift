@@ -208,7 +208,7 @@ private struct ProgressSummary: View {
 
             let picks = session.count(for: .decision(.pick))
             Text("\(picks.formatted()) picks from \(session.count.formatted()) — \(Double(picks) / Double(total), format: .percent.precision(.fractionLength(0))) kept")
-                .font(.caption)
+                .font(.brand(.caption))
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
         }

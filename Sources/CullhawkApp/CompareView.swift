@@ -42,18 +42,18 @@ struct CompareView: View {
         return HStack(spacing: 14) {
             Button(action: close) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.brand(size: 13, .bold))
                     .frame(width: 28, height: 28)
                     .background(.white.opacity(0.1), in: Circle())
             }
             .buttonStyle(.plain)
             .help("Close (Esc)")
             VStack(alignment: .leading, spacing: 2) {
-                Text("Moment \(photo.group + 1)").font(.headline)
+                Text("Moment \(photo.group + 1)").font(.brand(.headline))
                 Text(session.comparesFaces
                      ? "Every face in all \(count) frames, best frame first"
                      : "The best \(min(count, 4)) of \(count) frames")
-                    .font(.caption)
+                    .font(.brand(.caption))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -163,7 +163,7 @@ private struct CompareTile: View {
             .overlay(alignment: .topLeading) {
                 if photo.rank == 1 {
                     Text("BEST")
-                        .font(.system(size: 9, weight: .heavy))
+                        .font(.brand(size: 9, .heavy))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(Theme.pick, in: Capsule())
@@ -175,12 +175,12 @@ private struct CompareTile: View {
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(photo.id.lastPathComponent).font(.callout.weight(.medium)).lineLimit(1)
-                    Text(photo.reason).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(photo.id.lastPathComponent).font(.brand(.callout, .medium)).lineLimit(1)
+                    Text(photo.reason).font(.brand(.caption)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 Text("\(Int(photo.assessment.score.rounded()))")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(.brand(size: 15, .bold))
                     .monospacedDigit()
                 DecisionControl(photo: photo)
                     .controlSize(.small)
@@ -233,7 +233,7 @@ private struct FaceCompare: View {
                     ForEach(tracks.indices, id: \.self) { row in
                         GridRow {
                             Text("\(row + 1)")
-                                .font(.caption.weight(.semibold))
+                                .font(.brand(.caption, .semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 18)
                             ForEach(Array(moment.enumerated()), id: \.element.id) { column, photo in
@@ -255,7 +255,7 @@ private struct FaceCompare: View {
             Spacer(minLength: 0)
             Text("\(Int(photo.assessment.score.rounded()))").monospacedDigit().foregroundStyle(.secondary)
         }
-        .font(.caption)
+        .font(.brand(.caption))
         .frame(width: 132)
         .padding(.vertical, 3)
         .contentShape(Rectangle())
@@ -280,7 +280,7 @@ private struct FaceCompare: View {
                         Image(systemName: focusOK ? "scope" : "scope").foregroundStyle(focusOK ? Theme.pick : Theme.reject)
                         if face.isSmiling == true { Image(systemName: "face.smiling").foregroundStyle(Theme.accent) }
                     }
-                    .font(.caption.weight(.semibold))
+                    .font(.brand(.caption, .semibold))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(.black.opacity(0.6), in: Capsule())
@@ -296,7 +296,7 @@ private struct FaceCompare: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(.white.opacity(0.04))
                 .frame(width: 132, height: 132)
-                .overlay(Text("not found").font(.caption).foregroundStyle(.tertiary))
+                .overlay(Text("not found").font(.brand(.caption)).foregroundStyle(.tertiary))
                 .onTapGesture { session.select(photo.id) }
         }
     }

@@ -47,6 +47,7 @@ enum DebugDriver {
                 case "inspector": session.isInspectorPresented.toggle()
                 case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
                 case "light": NSApp.appearance = NSAppearance(named: .aqua)
+                case "norecents": session.recentFolders.forEach(session.forgetRecent)
                 case "quit": NSApp.terminate(nil)
                 default: FileHandle.standardError.write(Data("DebugDriver: unknown step \(step)\n".utf8))
                 }

@@ -12,23 +12,23 @@ struct AnalyzingView: View {
             Spacer(minLength: 0)
             ZStack {
                 Circle()
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 10)
+                    .stroke(Color.white.opacity(0.08), lineWidth: 10)
                 Circle()
                     .trim(from: 0, to: fraction)
                     .stroke(
-                        AngularGradient(colors: [Theme.accent.opacity(0.6), Theme.accent], center: .center),
+                        AngularGradient(colors: [Theme.accent.opacity(0.35), Theme.accent], center: .center),
                         style: StrokeStyle(lineWidth: 10, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
                     .animation(.smooth(duration: 0.4), value: fraction)
                 VStack(spacing: 2) {
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
-                        .font(.system(size: 40, weight: .semibold, design: .rounded))
+                        .font(.brand(size: 40, .semibold))
                         .monospacedDigit()
                         .contentTransition(.numericText(value: fraction))
                         .animation(Theme.snappy, value: fraction)
                     Text("\(session.progressDone.formatted()) of \(session.progressTotal.formatted())")
-                        .font(.callout)
+                        .font(.brand(.callout))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -37,7 +37,7 @@ struct AnalyzingView: View {
 
             VStack(spacing: 6) {
                 Text("Analysing \(session.folder?.lastPathComponent ?? "shoot")")
-                    .font(.title2.weight(.semibold))
+                    .font(.brand(.title2, .semibold))
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(status(now: context.date))
                         .foregroundStyle(.secondary)
@@ -56,7 +56,7 @@ struct AnalyzingView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
+        .background(Theme.ink)
     }
 
     /// Speed and time left, from photos analysed in this session (not remembered ones).

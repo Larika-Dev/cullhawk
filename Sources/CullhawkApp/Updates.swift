@@ -85,13 +85,13 @@ struct UpdateBanner: View {
         if let release = updates.available {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 26))
+                    .font(.brand(size: 26))
                     .foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Cullhawk \(release.version.description) is available")
-                        .font(.headline)
+                        .font(.brand(.headline))
                     Text("\(release.name). You have \(CullhawkVersion.current.description).")
-                        .font(.caption)
+                        .font(.brand(.caption))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)

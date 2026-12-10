@@ -28,6 +28,8 @@ struct SneakPeekSheet: View {
         }
         .frame(width: 460, height: 420)
         .padding(24)
+        .background(Theme.sheet)
+        .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
         .interactiveDismissDisabled(stage == .writing)
     }
@@ -37,10 +39,10 @@ struct SneakPeekSheet: View {
     private var options: some View {
         VStack(spacing: 18) {
             Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 40))
+                .font(.brand(size: 40))
                 .foregroundStyle(Theme.accent.gradient)
             VStack(spacing: 6) {
-                Text("Sneak peeks").font(.title2.weight(.semibold))
+                Text("Sneak peeks").font(.brand(.title2, .semibold))
                 Text("Save JPEGs of your \(picks == 1 ? "pick" : "\(picks.formatted()) picks") to share tonight. They’re straight out of camera, not edits.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
@@ -61,6 +63,7 @@ struct SneakPeekSheet: View {
                 Toggle("Keep GPS location", isOn: $keepLocation)
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .scrollDisabled(true)
             HStack {
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -91,10 +94,10 @@ struct SneakPeekSheet: View {
     private var finished: some View {
         VStack(spacing: 16) {
             Image(systemName: summary.failures.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 54))
+                .font(.brand(size: 54))
                 .foregroundStyle(summary.failures.isEmpty ? Theme.pick : Theme.warning)
                 .symbolEffect(.bounce, value: stage)
-            Text("\(summary.jpegs.formatted()) JPEGs saved").font(.title2.weight(.semibold))
+            Text("\(summary.jpegs.formatted()) JPEGs saved").font(.brand(.title2, .semibold))
             if !summary.failures.isEmpty {
                 Text("\(summary.failures.count) couldn’t be saved")
                     .foregroundStyle(Theme.reject)

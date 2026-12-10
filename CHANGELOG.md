@@ -4,7 +4,12 @@ Every version of Cullhawk, newest first.
 
 0.1.1 Beta “Dawn”, December 10, 2026
 
-Security and bug fixes from a second review, this time of everything new in 0.1.
+A new look, plus security and bug fixes from a second review of everything new in 0.1.
+
+Design
+- A new logo: a hawk's head in white on black with an orange beak, used for the app icon and inside the app.
+- The whole app is set in Roboto Condensed, bundled under the SIL Open Font License.
+- A dark redesign in the logo's black, white and orange, with a new welcome screen, solid dark sheets and condensed uppercase headings.
 
 Security
 - Importing from cards copies only real files. Before, a shortcut on a card named like a photo was copied as a shortcut, so the photo was lost once the card was wiped.

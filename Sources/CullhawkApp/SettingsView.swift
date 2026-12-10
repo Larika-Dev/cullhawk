@@ -43,9 +43,9 @@ struct SettingsView: View {
             Section("Moments") {
                 LabeledContent("Grouping") {
                     HStack {
-                        Text("Loose").foregroundStyle(.secondary).font(.caption)
+                        Text("Loose").foregroundStyle(.secondary).font(.brand(.caption))
                         Slider(value: grouping, in: 0...1)
-                        Text("Tight").foregroundStyle(.secondary).font(.caption)
+                        Text("Tight").foregroundStyle(.secondary).font(.brand(.caption))
                     }
                 }
                 Stepper(value: $session.settings.maxGapSeconds, in: 5...300, step: 5) {
@@ -61,9 +61,9 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Matching") {
                     HStack {
-                        Text("Strict").foregroundStyle(.secondary).font(.caption)
+                        Text("Strict").foregroundStyle(.secondary).font(.brand(.caption))
                         Slider(value: $session.settings.personDistance, in: 0.45...0.85)
-                        Text("Loose").foregroundStyle(.secondary).font(.caption)
+                        Text("Loose").foregroundStyle(.secondary).font(.brand(.caption))
                     }
                 }
             } header: {
@@ -111,9 +111,9 @@ struct SettingsView: View {
     private func strictness(_ title: String, _ help: String, value: Binding<Double>) -> some View {
         LabeledContent {
             HStack {
-                Text("Relaxed").foregroundStyle(.secondary).font(.caption)
+                Text("Relaxed").foregroundStyle(.secondary).font(.brand(.caption))
                 Slider(value: value, in: 0...1)
-                Text("Strict").foregroundStyle(.secondary).font(.caption)
+                Text("Strict").foregroundStyle(.secondary).font(.brand(.caption))
             }
         } label: {
             Text(title)
