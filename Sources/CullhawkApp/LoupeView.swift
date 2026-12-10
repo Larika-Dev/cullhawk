@@ -142,93 +142,91 @@ private struct Filmstrip: View {
     }
 }
 
-/// The photo fitted to the space, zoomable by pinch, double-click or face zoom.
+/// The photo fitted to the space, zoomable by pinch, scroll, double-click or
+/// face zoom. Zooming is AppKit's own scroll-view magnification, so it follows
+/// the pointer and the fingers exactly, the way Preview does.
 private struct ZoomableImage: View {
     @Environment(CullSession.self) private var session
     let photo: CulledPhoto
 
     @State private var aspect: Double?
-    @State private var manualScale: Double = 1
-    @State private var pan: CGSize = .zero
-    @GestureState private var pinch: Double = 1
-    @GestureState private var drag: CGSize = .zero
+    @State private var zoom = ZoomController()
 
     var body: some View {
         GeometryReader { proxy in
-            let size = proxy.size
-            let fitted = fittedSize(in: size)
-            let (scale, offset) = transform(fitted: fitted, in: size)
-
-            ZStack(alignment: .topLeading) {
-                PhotoImage(url: photo.id, size: 2800, placeholderSize: 640)
-                    .frame(width: fitted.width, height: fitted.height)
-                if session.showsCropGuide, let framing = photo.assessment.framing {
-                    CropGuide(framing: framing, fitted: fitted, scale: scale)
-                        .transition(.opacity)
-                }
-                if session.showsFaceBoxes {
-                    ForEach(Array(photo.analysis.faces.enumerated()), id: \.offset) { index, face in
-                        FaceBox(
-                            face: face,
-                            eyes: photo.assessment.eyeStates.indices.contains(index) ? photo.assessment.eyeStates[index] : nil,
-                            settings: session.settings, fitted: fitted, scale: scale
-                        )
-                    }
-                    .transition(.opacity)
-                }
+            let fitted = fittedSize(in: proxy.size)
+            MagnifyingScrollView(controller: zoom, contentSize: fitted) {
+                content(fitted: fitted)
             }
-            .frame(width: fitted.width, height: fitted.height)
-            .shadow(color: .black.opacity(0.5), radius: 24)
-            .position(x: size.width / 2, y: size.height / 2)
-            .scaleEffect(scale)
-            .offset(x: offset.width, y: offset.height)
-            .gesture(magnify.simultaneously(with: panGesture))
-            .onTapGesture(count: 2) {
-                withAnimation(Theme.bouncy) {
-                    if manualScale != 1 || pan != .zero {
-                        manualScale = 1
-                        pan = .zero
-                    } else {
-                        manualScale = 2.5
-                    }
-                }
+            .onChange(of: fitted) { applyFaceZoom(fitted: fitted, animated: false) }
+            .onChange(of: session.zoomsToFaces) { applyFaceZoom(fitted: fitted, animated: true) }
+            .onChange(of: photo.id) {
+                zoom.reset(animated: false)
+                applyFaceZoom(fitted: fitted, animated: false)
             }
         }
-        .padding(18)
-        .animation(Theme.bouncy, value: session.zoomsToFaces)
-        .animation(Theme.smooth, value: photo.id)
         .task(id: photo.id) {
             if let image = await ImagePipeline.shared.image(photo.id, size: 640) {
                 aspect = Double(image.width) / Double(image.height)
             }
         }
-        .onChange(of: photo.id) {
-            manualScale = 1
-            pan = .zero
+    }
+
+    /// What's inside the scroll view. It lives in its own AppKit host, so it
+    /// gets what it needs passed in rather than from the environment.
+    private func content(fitted: CGSize) -> some View {
+        let scale = zoom.magnification
+        return ZStack(alignment: .topLeading) {
+            PhotoImage(url: photo.id, size: 2800, placeholderSize: 640)
+                .frame(width: fitted.width, height: fitted.height)
+            if session.showsCropGuide, let framing = photo.assessment.framing {
+                CropGuide(framing: framing, fitted: fitted, scale: scale)
+            }
+            if session.showsFaceBoxes {
+                ForEach(Array(photo.analysis.faces.enumerated()), id: \.offset) { index, face in
+                    FaceBox(
+                        face: face,
+                        eyes: photo.assessment.eyeStates.indices.contains(index) ? photo.assessment.eyeStates[index] : nil,
+                        settings: session.settings, fitted: fitted, scale: scale
+                    )
+                }
+            }
         }
+        .frame(width: fitted.width, height: fitted.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .gesture(SpatialTapGesture(count: 2).onEnded { tap in
+            if zoom.magnification > 1.05 {
+                session.zoomsToFaces = false
+                zoom.reset(animated: true)
+            } else {
+                zoom.zoom(to: 2.5, at: tap.location, animated: true)
+            }
+        })
+        .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { zoom.drag(to: $0.translation) }
+            .onEnded { _ in zoom.endDrag() })
+        .environment(\.colorScheme, .dark)
+        .font(.brand(.body))
+    }
+
+    private func applyFaceZoom(fitted: CGSize, animated: Bool) {
+        guard session.zoomsToFaces, let target = faceTarget else {
+            if !session.zoomsToFaces { zoom.reset(animated: animated) }
+            return
+        }
+        let rect = CGRect(
+            x: target.minX * fitted.width, y: target.minY * fitted.height,
+            width: target.width * fitted.width, height: target.height * fitted.height
+        )
+        zoom.zoom(toFit: rect, animated: animated)
     }
 
     private func fittedSize(in size: CGSize) -> CGSize {
         let a = aspect ?? 1.5
-        return size.width / size.height > a
-            ? CGSize(width: size.height * a, height: size.height)
-            : CGSize(width: size.width, height: size.width / a)
-    }
-
-    /// Scale and offset that bring the zoom target (the faces, or the whole
-    /// frame) to the centre, combined with any manual pinch and pan.
-    private func transform(fitted: CGSize, in size: CGSize) -> (Double, CGSize) {
-        var base = 1.0
-        var center = CGPoint(x: 0.5, y: 0.5)
-        if session.zoomsToFaces, let target = faceTarget {
-            base = min(6, max(1, min(1 / target.width, 1 / target.height)))
-            center = CGPoint(x: target.midX, y: target.midY)
-        }
-        let scale = base * manualScale * pinch
-        // The target's centre relative to the view's centre, before scaling.
-        let dx = (center.x - 0.5) * fitted.width
-        let dy = (center.y - 0.5) * fitted.height
-        return (scale, CGSize(width: -dx * scale + pan.width + drag.width, height: -dy * scale + pan.height + drag.height))
+        let room = CGSize(width: max(1, size.width - 36), height: max(1, size.height - 36))
+        return room.width / room.height > a
+            ? CGSize(width: room.height * a, height: room.height)
+            : CGSize(width: room.width, height: room.width / a)
     }
 
     /// All main faces with room around them, as a fraction of the frame.
@@ -238,26 +236,6 @@ private struct ZoomableImage: View {
         let union = boxes.dropFirst().reduce(first) { $0.union($1) }
         let padded = union.insetBy(dx: -union.width * 0.6, dy: -union.height * 0.6)
         return padded.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-    }
-
-    private var magnify: some Gesture {
-        MagnifyGesture()
-            .updating($pinch) { value, state, _ in state = value.magnification }
-            .onEnded { value in
-                withAnimation(Theme.bouncy) {
-                    manualScale = min(8, max(1, manualScale * value.magnification))
-                    if manualScale == 1 { pan = .zero }
-                }
-            }
-    }
-
-    private var panGesture: some Gesture {
-        DragGesture(minimumDistance: 4)
-            .updating($drag) { value, state, _ in state = value.translation }
-            .onEnded { value in
-                pan.width += value.translation.width
-                pan.height += value.translation.height
-            }
     }
 }
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct ExportSheet: View {
     @Environment(CullSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePage) private var dismiss
     @AppStorage("embedXMP") private var embed = false
     @AppStorage("exportTarget") private var target = MetadataWriter.Target.lightroom
     @AppStorage("exportFraming") private var framing = MetadataWriter.FramingChoice.none
@@ -26,11 +26,9 @@ struct ExportSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
         }
-        .frame(width: 520, height: 640)
-        .background(Theme.sheet)
+        .frame(maxWidth: 520, maxHeight: 700)
         .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
-        .interactiveDismissDisabled(stage == .writing)
     }
 
     private var options: some View {
@@ -111,7 +109,7 @@ struct ExportSheet: View {
 
     private func mapping(_ decision: Decision, stars: String, label: String) -> some View {
         HStack {
-            Label("\(session.count(for: .decision(decision)).formatted()) \(decision.pluralTitle.lowercased())", systemImage: decision.symbol)
+            Label(decision.counted(session.count(for: .decision(decision))), systemImage: decision.symbol)
                 .foregroundStyle(decision.color)
                 .frame(width: 150, alignment: .leading)
             Text(stars).foregroundStyle(decision == .reject ? Color.secondary : Theme.accent)

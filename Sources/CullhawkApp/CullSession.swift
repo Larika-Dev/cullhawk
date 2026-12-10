@@ -86,6 +86,7 @@ final class CullSession {
     var layout: BrowserLayout = .moments
     var selection: URL?
     var isLoupePresented = false
+    var isSidebarPresented = true
     var isInspectorPresented = true
     var isExportPresented = false
     var isSneakPeekPresented = false

@@ -5,7 +5,7 @@ import SwiftUI
 /// then opens it for culling.
 struct ImportSheet: View {
     @Environment(CullSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePage) private var dismiss
     @AppStorage("importTemplate") private var template = Importer.defaultTemplate
     @AppStorage("importOpensShoot") private var opensShoot = true
 
@@ -29,12 +29,10 @@ struct ImportSheet: View {
             case .done: finished
             }
         }
-        .frame(width: 560, height: 600)
+        .frame(maxWidth: 560, maxHeight: 700)
         .padding(24)
-        .background(Theme.sheet)
         .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
-        .interactiveDismissDisabled(stage == .copying)
         .onAppear { if sources.isEmpty { sources = Self.mountedCards() } }
         .task(id: planKey) { await replan() }
     }

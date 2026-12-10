@@ -2,6 +2,18 @@
 
 Every version of Cullhawk, newest first.
 
+0.1.2 Beta “Dawn”, December 10, 2026
+
+A calmer, steadier window.
+
+Fixes
+- Zooming in the loupe works like Preview: pinch or ⌘-scroll zooms where your fingers or pointer are, two-finger scrolling pans, and nothing wobbles or springs back. Double-click zooms in on the spot you clicked and back out again.
+- Animations across the app settle without overshooting.
+- Export, sneak peeks, masks and import open as full pages in the window instead of floating sheets on top of it.
+- The sidebar and inspector are solid panels attached to the window instead of floating glass panes, with a toolbar button and ⌃⌘S to hide the sidebar.
+- The score, focus and cull-to-a-number controls live at the foot of the sidebar instead of in a pop-up.
+- Counts read "1 pick" rather than "1 picks".
+
 0.1.1 Beta “Dawn”, December 10, 2026
 
 A new look, plus security and bug fixes from a second review of everything new in 0.1.

@@ -17,7 +17,7 @@ struct CullhawkApp: App {
             RootView()
                 .environment(session)
                 .environment(updates)
-                .frame(minWidth: 980, minHeight: 620)
+                .frame(minWidth: 980, minHeight: 680)
                 .tint(Theme.accent)
                 .onAppear {
                     appDelegate.open = { session.open($0) }
@@ -74,7 +74,7 @@ struct CullhawkCommands: Commands {
     let session: CullSession
     let updates: Updates
 
-    private var culling: Bool { session.phase == .culling && !session.isExportPresented }
+    private var culling: Bool { session.phase == .culling && session.page == nil }
     private var hasSelection: Bool { culling && session.selection != nil }
 
     var body: some Commands {
@@ -197,7 +197,12 @@ struct CullhawkCommands: Commands {
                 .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 .disabled(!culling)
             }
-            Button(session.isInspectorPresented ? "Hide Inspector" : "Show Inspector") {
+            Button(session.isSidebarPresented ? "Hide Sidebar" : "Show Sidebar") {
+                withAnimation(Theme.smooth) { session.isSidebarPresented.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+            .disabled(!culling)
+                        Button(session.isInspectorPresented ? "Hide Inspector" : "Show Inspector") {
                 withAnimation(Theme.smooth) { session.isInspectorPresented.toggle() }
             }
             .keyboardShortcut("i", modifiers: [.command, .option])

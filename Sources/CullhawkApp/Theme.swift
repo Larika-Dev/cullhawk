@@ -12,10 +12,13 @@ enum Theme {
     static let ink = Color(red: 0.035, green: 0.035, blue: 0.04)
     /// Solid sheet background, a step up from `ink`.
     static let sheet = Color(red: 0.075, green: 0.075, blue: 0.085)
+    /// The sidebar and inspector panels.
+    static let panel = Color(red: 0.06, green: 0.06, blue: 0.068)
 
     static let snappy = Animation.snappy(duration: 0.22)
     static let smooth = Animation.smooth(duration: 0.35)
-    static let bouncy = Animation.spring(response: 0.38, dampingFraction: 0.72)
+    /// Settles without overshooting: nothing in Cullhawk should wobble.
+    static let bouncy = Animation.spring(response: 0.32, dampingFraction: 1)
 }
 
 extension Decision {
@@ -25,6 +28,11 @@ extension Decision {
         case .alternate: "Alternate"
         case .reject: "Reject"
         }
+    }
+
+    /// "1 pick", "3 alternates".
+    func counted(_ n: Int) -> String {
+        "\(n.formatted()) \((n == 1 ? title : pluralTitle).lowercased())"
     }
 
     var pluralTitle: String {

@@ -18,12 +18,17 @@ struct RootView: View {
                 CullView()
                     .transition(.opacity.combined(with: .scale(scale: 0.985)))
             }
+            if let page = session.page {
+                PageView(page: page)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .zIndex(10)
+            }
         }
+        .animation(Theme.smooth, value: session.page)
         .animation(Theme.smooth, value: session.phase)
         .font(.brand(.body))
         .preferredColorScheme(.dark)
         .overlay(alignment: .bottom) { UpdateBanner() }
-        .sheet(isPresented: $session.isImportPresented) { ImportSheet() }
         .onAppear { session.undoManager = undoManager }
         .onChange(of: undoManager) { session.undoManager = undoManager }
         .alert("Can’t open that", isPresented: Binding(

@@ -10,7 +10,7 @@
 
 A wedding or event can easily run to 4,000 frames, most of them near-copies of each other. Cullhawk looks at every frame, groups the ones that belong to the same moment, puts the best of each moment first and tells you in plain words why it picked or rejected each one. Then it hands the result to Lightroom, Capture One, Photo Mechanic or Bridge.
 
-It's free for personal and commercial work, there's no limit on shoots or photos, and everything runs on your Mac. Nothing is uploaded. The current version is Beta 0.1.1 "Dawn".
+It's free for personal and commercial work, there's no limit on shoots or photos, and everything runs on your Mac. Nothing is uploaded. The current version is Beta 0.1.2 "Dawn".
 
 Getting started takes a minute.
 

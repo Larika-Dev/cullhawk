@@ -4,7 +4,7 @@ import SwiftUI
 /// Saves subject masks of the picks as PNGs, for editing in apps that take a mask from a file.
 struct MaskSheet: View {
     @Environment(CullSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePage) private var dismiss
     @AppStorage("maskKind") private var kind = SubjectMask.Kind.people
 
     private enum Stage: Equatable { case options, writing, done }
@@ -25,12 +25,10 @@ struct MaskSheet: View {
             case .done: finished
             }
         }
-        .frame(width: 460, height: 400)
+        .frame(maxWidth: 460, maxHeight: 700)
         .padding(24)
-        .background(Theme.sheet)
         .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
-        .interactiveDismissDisabled(stage == .writing)
     }
 
     private var options: some View {

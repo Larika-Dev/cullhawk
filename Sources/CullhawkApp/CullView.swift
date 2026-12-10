@@ -7,10 +7,16 @@ struct CullView: View {
 
     var body: some View {
         @Bindable var session = session
-        NavigationSplitView {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
-        } detail: {
+        // Plain side-by-side panels rather than a split view, whose sidebar and
+        // inspector float as separate glass panes over the window.
+        HStack(spacing: 0) {
+            if session.isSidebarPresented {
+                SidebarView()
+                    .frame(width: 236)
+                    .background(Theme.panel)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+                Rectangle().fill(.white.opacity(0.07)).frame(width: 1)
+            }
             ZStack {
                 BrowserView(thumbnailSize: thumbnailSize)
                 if session.isComparePresented, session.selectedPhoto != nil {
@@ -27,19 +33,24 @@ struct CullView: View {
                         .zIndex(1)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
             .animation(Theme.bouncy, value: session.isLoupePresented)
             .animation(Theme.bouncy, value: session.isComparePresented)
-            .inspector(isPresented: $session.isInspectorPresented) {
+            if session.isInspectorPresented {
+                Rectangle().fill(.white.opacity(0.07)).frame(width: 1)
                 InspectorView()
-                    .inspectorColumnWidth(min: 280, ideal: 330, max: 440)
+                    .frame(width: 330)
+                    .background(Theme.panel)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .background(Theme.ink)
+        .animation(Theme.smooth, value: session.isSidebarPresented)
+        .animation(Theme.smooth, value: session.isInspectorPresented)
         .navigationTitle(session.folder?.lastPathComponent ?? "Cullhawk")
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
-        .sheet(isPresented: $session.isExportPresented) { ExportSheet() }
-        .sheet(isPresented: $session.isSneakPeekPresented) { SneakPeekSheet() }
-        .sheet(isPresented: $session.isMaskExportPresented) { MaskSheet() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) else { return false }
             session.open(folder)
@@ -56,6 +67,14 @@ struct CullView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         @Bindable var session = session
+        ToolbarItem(placement: .navigation) {
+            Button {
+                withAnimation(Theme.smooth) { session.isSidebarPresented.toggle() }
+            } label: {
+                Label("Sidebar", systemImage: "sidebar.left")
+            }
+            .help("Show or hide the sidebar (⌃⌘S)")
+        }
         ToolbarItem(placement: .principal) {
             Picker("Layout", selection: $session.layout.animation(Theme.smooth)) {
                 ForEach(BrowserLayout.allCases) { layout in
@@ -86,9 +105,6 @@ struct CullView: View {
                     .labelStyle(.titleAndIcon)
             }
             .help(session.settings.shootType.summary)
-        }
-        ToolbarItem {
-            FilterButton()
         }
         ToolbarItem {
             HStack(spacing: 6) {
@@ -169,7 +185,16 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) { ProgressSummary().padding(12) }
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+                FilterControls().padding(12)
+                Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+                ProgressSummary().padding(12)
+            }
+            .background(Theme.panel)
+        }
     }
 
     private func row(_ filter: PhotoFilter, _ title: String, _ symbol: String, _ color: Color) -> some View {
@@ -207,7 +232,7 @@ private struct ProgressSummary: View {
             .animation(Theme.smooth, value: session.decisionCounts)
 
             let picks = session.count(for: .decision(.pick))
-            Text("\(picks.formatted()) picks from \(session.count.formatted()) — \(Double(picks) / Double(total), format: .percent.precision(.fractionLength(0))) kept")
+            Text("\(Decision.pick.counted(picks)) from \(session.count.formatted()) — \(Double(picks) / Double(total), format: .percent.precision(.fractionLength(0))) kept")
                 .font(.brand(.caption))
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
@@ -215,69 +240,66 @@ private struct ProgressSummary: View {
     }
 }
 
-/// Score and focus thresholds, and how many picks to keep.
-private struct FilterButton: View {
+/// Score and focus thresholds, and how many picks to keep, at the foot of the sidebar.
+private struct FilterControls: View {
     @Environment(CullSession.self) private var session
-    @State private var isPresented = false
 
     var body: some View {
         @Bindable var session = session
-        Button {
-            isPresented.toggle()
-        } label: {
-            Label("Filter and Target", systemImage: session.hasThresholds || session.settings.targetPicks > 0
-                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-        }
-        .help("Filter by score or focus, or cull to a set number of picks")
-        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-            Form {
-                Section("Show only") {
-                    LabeledContent("Score at least") {
-                        HStack {
-                            Slider(value: $session.minimumScore, in: 0...95, step: 5)
-                            Text("\(Int(session.minimumScore))").monospacedDigit().frame(width: 26, alignment: .trailing)
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("NARROW DOWN")
+                    .font(.brand(.caption, .bold))
+                    .kerning(0.8)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if session.hasThresholds {
+                    Button("Clear") {
+                        session.minimumScore = 0
+                        session.minimumFocus = 0
                     }
-                    LabeledContent("Focus at least") {
-                        HStack {
-                            Slider(value: $session.minimumFocus, in: 0...0.95, step: 0.05)
-                            Text(session.minimumFocus, format: .percent.precision(.fractionLength(0)))
-                                .monospacedDigit().frame(width: 36, alignment: .trailing)
-                        }
-                    }
-                    if session.hasThresholds {
-                        Button("Clear") {
-                            session.minimumScore = 0
-                            session.minimumFocus = 0
-                        }
-                    }
-                }
-                Section {
-                    Toggle("Cull to a set number of picks", isOn: Binding(
-                        get: { session.settings.targetPicks > 0 },
-                        // Start from today's picks: the photo count would make every usable frame a pick.
-                        set: { session.settings.targetPicks = $0 ? max(1, session.count(for: .decision(.pick))) : 0 }
-                    ))
-                    if session.settings.targetPicks > 0 {
-                        LabeledContent("Picks") {
-                            TextField("Picks", value: Binding(
-                                get: { session.settings.targetPicks },
-                                set: { session.settings.targetPicks = max(1, $0) }
-                            ), format: .number)
-                            .frame(width: 70)
-                            .multilineTextAlignment(.trailing)
-                        }
-                    }
-                } header: {
-                    Text("Target")
-                } footer: {
-                    Text("Takes the best frame of the strongest moments first, then second-best frames, so the whole day stays covered.")
-                        .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .font(.brand(.caption, .semibold))
+                    .foregroundStyle(Theme.accent)
                 }
             }
-            .formStyle(.grouped)
-            .frame(width: 340)
-            .fixedSize(horizontal: false, vertical: true)
+            threshold("Score", value: $session.minimumScore, in: 0...95, step: 5) { "\(Int($0))+" }
+            threshold("Focus", value: $session.minimumFocus, in: 0...0.95, step: 0.05) { "\(Int(($0 * 100).rounded()))%+" }
+            HStack(spacing: 6) {
+                Toggle("Cull to", isOn: Binding(
+                    get: { session.settings.targetPicks > 0 },
+                    // Start from today's picks: the photo count would make every usable frame a pick.
+                    set: { session.settings.targetPicks = $0 ? max(1, session.count(for: .decision(.pick))) : 0 }
+                ))
+                .toggleStyle(.checkbox)
+                TextField("Picks", value: Binding(
+                    get: { session.settings.targetPicks },
+                    set: { session.settings.targetPicks = max(1, $0) }
+                ), format: .number)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 60)
+                .disabled(session.settings.targetPicks == 0)
+                Text("picks").foregroundStyle(.secondary)
+            }
+            .font(.brand(.callout))
+            .help("Takes the best frame of the strongest moments first, then second-best frames, so the whole day stays covered.")
+        }
+    }
+
+    private func threshold(
+        _ title: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double, label: @escaping (Double) -> String
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.brand(.callout))
+                .frame(width: 40, alignment: .leading)
+            Slider(value: value, in: range, step: step)
+                .controlSize(.small)
+            Text(value.wrappedValue == 0 ? "Any" : label(value.wrappedValue))
+                .font(.brand(.callout))
+                .monospacedDigit()
+                .foregroundStyle(value.wrappedValue == 0 ? .secondary : .primary)
+                .frame(width: 38, alignment: .trailing)
         }
     }
 }

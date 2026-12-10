@@ -4,7 +4,7 @@ import SwiftUI
 /// Exports the picks as JPEGs for sharing the same night.
 struct SneakPeekSheet: View {
     @Environment(CullSession.self) private var session
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closePage) private var dismiss
     @AppStorage("sneakPeekSize") private var size = 2048
     @AppStorage("sneakPeekFraming") private var applyFraming = false
     @AppStorage("sneakPeekKeepLocation") private var keepLocation = false
@@ -26,12 +26,10 @@ struct SneakPeekSheet: View {
             case .done: finished
             }
         }
-        .frame(width: 460, height: 420)
+        .frame(maxWidth: 460, maxHeight: 700)
         .padding(24)
-        .background(Theme.sheet)
         .font(.brand(.body))
         .animation(Theme.bouncy, value: stage)
-        .interactiveDismissDisabled(stage == .writing)
     }
 
     private var picks: Int { session.count(for: .decision(.pick)) }
