@@ -5,6 +5,12 @@ import ImageIO
 /// Quick JPEGs of the picks, for sneak peeks the same night. They're straight
 /// out of camera (RAW files use macOS's default rendering), not edits.
 public enum JPEGExporter {
+    /// The largest side a sneak peek is drawn at. Far beyond any camera, but a
+    /// file that claims more can't make an export allocate gigabytes.
+    public static let maxOutputSide = 16_384
+    /// The most pixels a source may declare before Cullhawk refuses to export it.
+    public static let maxSourcePixels = 250_000_000.0
+
     public struct Options: Sendable, Equatable {
         /// Longest side in pixels, or nil for full size.
         public var maxPixelSize: Int?
@@ -31,12 +37,17 @@ public enum JPEGExporter {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { throw CullError.unreadableImage(url) }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] ?? [:]
 
-        let fullSize = max(properties[kCGImagePropertyPixelWidth] as? Int ?? 0, properties[kCGImagePropertyPixelHeight] as? Int ?? 0)
+        let width = properties[kCGImagePropertyPixelWidth] as? Int ?? 0
+        let height = properties[kCGImagePropertyPixelHeight] as? Int ?? 0
+        // A tiny file can claim enormous dimensions; decoding it would exhaust memory.
+        guard Double(width) * Double(height) <= maxSourcePixels else {
+            throw CullError.metadataWriteFailed(url, "the image is too large to export (\(width)×\(height))")
+        }
         let decodeOptions: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             // ImageIO never enlarges, so asking for more than the original gives the original.
-            kCGImageSourceThumbnailMaxPixelSize: options.maxPixelSize ?? max(fullSize, 1),
+            kCGImageSourceThumbnailMaxPixelSize: min(options.maxPixelSize ?? max(width, height, 1), maxOutputSide),
         ]
         guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, decodeOptions as CFDictionary) else {
             throw CullError.unreadableImage(url)
@@ -87,12 +98,50 @@ public enum JPEGExporter {
             if let value = properties[key] { out[key] = value }
         }
         if !options.stripLocation, let gps = properties[kCGImagePropertyGPSDictionary] { out[kCGImagePropertyGPSDictionary] = gps }
+        // IPTC can name the place too (a client's street in Sub-location), so it goes with the GPS.
+        if options.stripLocation, var iptc = out[kCGImagePropertyIPTCDictionary] as? [CFString: Any] {
+            for key in [kCGImagePropertyIPTCCity, kCGImagePropertyIPTCSubLocation, kCGImagePropertyIPTCProvinceState,
+                        kCGImagePropertyIPTCCountryPrimaryLocationName, kCGImagePropertyIPTCCountryPrimaryLocationCode,
+                        kCGImagePropertyIPTCContentLocationName, kCGImagePropertyIPTCContentLocationCode,
+                        kCGImagePropertyIPTCContactInfoAddress, kCGImagePropertyIPTCContactInfoCity,
+                        kCGImagePropertyIPTCContactInfoStateProvince, kCGImagePropertyIPTCContactInfoPostalCode,
+                        kCGImagePropertyIPTCContactInfoCountry, kCGImagePropertyIPTCCreatorContactInfo] {
+                iptc[key] = nil
+            }
+            out[kCGImagePropertyIPTCDictionary] = iptc
+        }
+        // Serial numbers and the owner's name identify the photographer's kit and
+        // home details, not the picture, so sneak peeks never carry them.
+        // Artist and copyright stay: they're how photographers get credit.
+        if var exif = out[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            for key in [kCGImagePropertyExifBodySerialNumber, kCGImagePropertyExifLensSerialNumber, kCGImagePropertyExifCameraOwnerName] {
+                exif[key] = nil
+            }
+            out[kCGImagePropertyExifDictionary] = exif
+        }
         if var tiff = out[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
             tiff[kCGImagePropertyTIFFOrientation] = 1
             out[kCGImagePropertyTIFFDictionary] = tiff
         }
         out[kCGImagePropertyOrientation] = 1
         return out
+    }
+
+    /// Where a copied pick and its sidecar go in `directory`: the original name
+    /// when neither is taken, otherwise "IMG_0001-2.CR2" with "IMG_0001-2.xmp",
+    /// so same-named photos from different cards are all kept, each with its own sidecar.
+    public static func copyTargets(for original: URL, in directory: URL) -> (photo: URL, sidecar: URL) {
+        let stem = original.deletingPathExtension().lastPathComponent
+        let ext = original.pathExtension
+        var name = stem
+        var n = 2
+        while FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).appendingPathExtension(ext).path)
+            || FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).appendingPathExtension("xmp").path) {
+            name = "\(stem)-\(n)"
+            n += 1
+        }
+        let base = directory.appendingPathComponent(name)
+        return (base.appendingPathExtension(ext), base.appendingPathExtension("xmp"))
     }
 
     static func availableURL(for original: URL, in directory: URL) -> URL {

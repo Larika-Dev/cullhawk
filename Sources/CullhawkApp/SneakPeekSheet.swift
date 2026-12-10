@@ -116,6 +116,13 @@ struct SneakPeekSheet: View {
         panel.canCreateDirectories = true
         panel.prompt = "Save Here"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
+        if let problem = session.exportProblem(destination) {
+            let alert = NSAlert()
+            alert.messageText = "Choose another folder"
+            alert.informativeText = problem
+            alert.runModal()
+            return
+        }
         folder = destination
         total = picks
         done = 0

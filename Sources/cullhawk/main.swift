@@ -64,7 +64,12 @@ var overrides: [(inout CullSettings) -> Void] = []
 }
 
 @MainActor func number(after flag: String) -> Double {
-    guard let n = Double(value(after: flag)) else { fail("\(flag) needs a number") }
+    guard let n = Double(value(after: flag)), n.isFinite else { fail("\(flag) needs a number") }
+    return n
+}
+
+@MainActor func integer(after flag: String) -> Int {
+    guard let n = Int(exactly: number(after: flag).rounded(.towardZero)) else { fail("\(flag) is out of range") }
     return n
 }
 
@@ -84,7 +89,7 @@ while !arguments.isEmpty {
     case "--embed": embed = true
     case "--frame": frame = true
     case "--sneak-peeks": sneakPeeksURL = URL(fileURLWithPath: value(after: arg), isDirectory: true)
-    case "--sneak-peek-size": sneakPeekSize = max(0, Int(number(after: arg)))
+    case "--sneak-peek-size": sneakPeekSize = max(0, integer(after: arg))
     case "-v", "--verbose": verbose = true
     case "--report": reportURL = URL(fileURLWithPath: value(after: arg))
     case "--face-panels": panelsURL = URL(fileURLWithPath: value(after: arg), isDirectory: true)
@@ -98,7 +103,7 @@ while !arguments.isEmpty {
         let n = number(after: arg)
         overrides.append { $0.blinkRatio = n }
     case "--picks":
-        let n = max(1, Int(number(after: arg)))
+        let n = max(1, integer(after: arg))
         overrides.append { $0.picksPerGroup = n }
     default:
         if arg.hasPrefix("-") { fail("unknown option \(arg)\n\n\(usage)") }
@@ -109,6 +114,9 @@ while !arguments.isEmpty {
 
 guard let folder else { print(usage); exit(2) }
 if embed && !writeXMP { fail("--embed only makes sense with --write-xmp") }
+if let sneakPeeksURL, Culler.isInside(sneakPeeksURL, folder: folder) {
+    fail("--sneak-peeks must be outside the shoot folder, or the JPEGs would be culled as photos next time")
+}
 
 var settings = CullSettings()
 if let settingsPath {

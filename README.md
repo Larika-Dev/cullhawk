@@ -20,7 +20,7 @@ Smiles count too, spotted by Apple's Core Image face detector. When two frames o
 
 On macOS 15 and later Cullhawk also uses Apple's aesthetics model, which rates how good a photo looks beyond the technical checks. It feeds into the score, and the frames it likes best show up under Standouts in the sidebar.
 
-Framing suggestions. When Vision finds a tilted horizon (between 1.5° and 10°, since steeper tilts are usually deliberate) Cullhawk works out the turn that levels it and the largest crop that leaves no blank corners. When the subject is small in the frame it also suggests a tighter crop around them, keeping the original aspect ratio. Press C in the loupe to see the suggestion. When you export to Lightroom you can choose to include it as an ordinary straighten and crop, which you can adjust or reset there. Photos you've already cropped are never touched.
+Framing suggestions. When Vision finds a tilted horizon (between 1.5° and 10°, since steeper tilts are usually deliberate) Cullhawk works out the turn that levels it and the largest crop that leaves no blank corners. When the subject is small in the frame it also suggests a tighter crop around them, keeping the original aspect ratio. Press C in the loupe to see the suggestion. When you export to Lightroom you can choose to include it as an ordinary straighten and crop, which you can adjust or reset there. Photos you've already cropped are never touched, a crop Cullhawk suggested earlier is updated or taken back on the next export, and photos the camera stored sideways (most portrait frames) are left uncropped for now.
 
 Using the app is mostly keyboard work.
 
@@ -46,7 +46,7 @@ Lightroom doesn't store its pick and reject flags in files, so Cullhawk uses sta
 
 ![Export to Lightroom](docs/screenshots/export.png)
 
-Sneak peeks are JPEGs of the picks for sharing the same night, 2048 or 3000 pixels on the long side or full size. They're straight out of camera rather than edits, saved in sRGB, and GPS location is left out unless you keep it.
+Sneak peeks are JPEGs of the picks for sharing the same night, 2048 or 3000 pixels on the long side or full size. They're straight out of camera rather than edits, saved in sRGB, and the location (GPS and IPTC place names) is left out unless you keep it. Camera and lens serial numbers and the owner's name are always removed, while artist and copyright stay so you keep the credit. Sneak peeks and copied picks have to go outside the shoot folder, so they're never mistaken for photos next time.
 
 There's a command line version too, which does everything except the browsing:
 
@@ -59,6 +59,6 @@ Run it with --help for the full list of options, including --report for a JSON f
 
 When Cullhawk opens it asks GitHub, at most once a day, whether a newer release is out, and if there is one it offers a link to it. It sends nothing about you or your photos, and you can turn it off in Settings or check by hand from the Cullhawk menu.
 
-For development, scripts/test.sh runs the tests and scripts/release.sh signs, notarizes and packages a release, which needs an Apple Developer ID. The analysis lives in the CullhawkCore library, with the app and the command line tool as thin layers on top. Cullhawk has no third party dependencies. It's built entirely on Swift and on frameworks that ship with macOS (Vision, Core Image, ImageIO and SwiftUI), and it bundles no outside models, fonts or artwork.
+For development, scripts/test.sh runs the tests and scripts/release.sh signs, notarizes and packages a release, which needs an Apple Developer ID. The analysis lives in the CullhawkCore library, with the app and the command line tool as thin layers on top. What changed in each version is in [CHANGELOG.md](CHANGELOG.md). Cullhawk has no third party dependencies. It's built entirely on Swift and on frameworks that ship with macOS (Vision, Core Image, ImageIO and SwiftUI), and it bundles no outside models, fonts or artwork.
 
 Cullhawk is freeware under the [Cullhawk Freeware License](LICENSE). You can use it for free, commercially or not, on as many Macs as you like, and you can read the source and build it for yourself. Please don't share copies, mirror it or publish modified versions: link people to the official download instead. Because of that, it's source available rather than open source. Your photos, and the ratings and reports Cullhawk makes from them, are yours.

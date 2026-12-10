@@ -465,6 +465,12 @@ extension CGImageSource {
     }
 }
 
+@Test func settingsRejectValuesThatWouldTrap() {
+    for json in [#"{"minTiltDegrees": 20}"#, #"{"picksPerGroup": -1}"#, #"{"analysisMaxPixelSize": 0}"#] {
+        #expect(throws: CullSettings.LoadError.self) { try CullSettings.load(from: Data(json.utf8)) }
+    }
+}
+
 @Test func eyeRegionIsInTopLeftPixelCoordinates() throws {
     // Vision points have a bottom-left origin; eyes near the top of a 100px-tall image.
     let left = [CGPoint(x: 20, y: 80), CGPoint(x: 30, y: 82)]
@@ -692,6 +698,121 @@ func framed(horizon: Double? = nil, subject: CGRect? = nil) -> PhotoAnalysis {
     #expect(UpdateCheck.newest(in: releases, newerThan: AppVersion("0.2.0")!, includePrereleases: true) == nil)
 }
 
+@Test func releasePageOnlyOpensCullhawkReleases() {
+    let fallback = URL(string: "https://github.com/Larika-Dev/cullhawk/releases")!
+    let real = URL(string: "https://github.com/Larika-Dev/cullhawk/releases/tag/v0.1.0")!
+    #expect(UpdateCheck.releasePage(real) == real)
+    for bad in ["file:///Applications/Calculator.app", "smb://attacker/share", "http://github.com/Larika-Dev/cullhawk/releases/tag/v1",
+                "https://evil.example/Larika-Dev/cullhawk/releases/x", "https://github.com/someone/else/releases/x",
+                "https://github.com.evil.example/Larika-Dev/cullhawk/releases/x", "x-app://open",
+                // Ways around a prefix check, which browsers resolve to another repo or site.
+                "https://github.com/Larika-Dev/cullhawk/releases/../../../evil/cullhawk/releases/download/v9/Cullhawk.zip",
+                "https://github.com/Larika-Dev/cullhawk/releases/%2e%2e/%2e%2e/%2e%2e/evil/repo",
+                "https://github.com/Larika-Dev/cullhawk/releases/tag/..",
+                "https://github.com/Larika-Dev/cullhawk/releases/tag/v1?next=https://evil.example",
+                "https://github.com/Larika-Dev/cullhawk/releases/tag/v1#x",
+                "https://github.com/Larika-Dev/cullhawk/releases/tag/v1/extra"] {
+        #expect(UpdateCheck.releasePage(URL(string: bad)!) == fallback)
+    }
+}
+
+@Test func rawFilesSharingAStemDoNotShareASidecar() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    for name in ["IMG_1.CR2", "IMG_1.NEF", "IMG_2.CR2", "IMG_2.DNG", "IMG_2.jpg"] {
+        try Data().write(to: dir.appendingPathComponent(name))
+    }
+    #expect(MetadataWriter.sharesSidecar(dir.appendingPathComponent("IMG_1.CR2")))
+    #expect(MetadataWriter.sharesSidecar(dir.appendingPathComponent("IMG_1.NEF")))
+    #expect(!MetadataWriter.sharesSidecar(dir.appendingPathComponent("IMG_2.CR2")))
+}
+
+@Test func copiedPicksWithTheSameNameAreAllKept() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let original = URL(fileURLWithPath: "/cardB/IMG_0001.CR2")
+    let first = JPEGExporter.copyTargets(for: original, in: dir)
+    #expect(first.photo.lastPathComponent == "IMG_0001.CR2")
+    #expect(first.sidecar.lastPathComponent == "IMG_0001.xmp")
+    try Data().write(to: first.photo)
+    let second = JPEGExporter.copyTargets(for: original, in: dir)
+    #expect(second.photo.lastPathComponent == "IMG_0001-2.CR2")
+    #expect(second.sidecar.lastPathComponent == "IMG_0001-2.xmp")
+    // A sidecar left from another photo also counts as taken.
+    try Data().write(to: dir.appendingPathComponent("IMG_0002.xmp"))
+    #expect(JPEGExporter.copyTargets(for: URL(fileURLWithPath: "/a/IMG_0002.NEF"), in: dir).photo.lastPathComponent == "IMG_0002-2.NEF")
+}
+
+@Test func onlyRealPhotosAreOpenedInTheDefaultApp() throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let photo = dir.appendingPathComponent("IMG_1.jpg")
+    try Data().write(to: photo)
+    let script = dir.appendingPathComponent("payload.command")
+    try Data().write(to: script)
+    let toScript = dir.appendingPathComponent("IMG_2.jpg")
+    try fm.createSymbolicLink(at: toScript, withDestinationURL: script)
+    let toPhoto = dir.appendingPathComponent("IMG_3.jpg")
+    try fm.createSymbolicLink(at: toPhoto, withDestinationURL: photo)
+    let folder = dir.appendingPathComponent("IMG_4.jpg")
+    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    #expect(Culler.isOpenablePhoto(photo))
+    #expect(Culler.isOpenablePhoto(toPhoto))
+    #expect(!Culler.isOpenablePhoto(toScript))
+    #expect(!Culler.isOpenablePhoto(folder))
+    #expect(!Culler.isOpenablePhoto(dir.appendingPathComponent("missing.jpg")))
+}
+
+@Test func cacheEntriesCannotRedirectToAnotherFile() throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let photo = dir.appendingPathComponent("IMG_1.jpg")
+    try Data([1, 2, 3]).write(to: photo)
+    let cache = AnalysisCache(directory: dir.appendingPathComponent("cache"))
+    var good = analysis("IMG_1.jpg")
+    good.url = photo
+    try cache.save(folder: dir, analyses: [good], settings: CullSettings())
+    #expect(cache.load(folder: dir, urls: [photo], settings: CullSettings())[photo]?.url == photo)
+
+    // Point the cached analysis at a file outside the shoot.
+    let cacheFile = cache.fileURL(for: dir)
+    var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: cacheFile)) as? [String: Any])
+    var entries = try #require(json["entries"] as? [String: Any])
+    var entry = try #require(entries[photo.path] as? [String: Any])
+    var stored = try #require(entry["analysis"] as? [String: Any])
+    stored["url"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode([URL(fileURLWithPath: "/etc/hosts")]), options: []) as? [Any]
+    stored["url"] = (stored["url"] as? [Any])?.first
+    entry["analysis"] = stored
+    entries[photo.path] = entry
+    json["entries"] = entries
+    try JSONSerialization.data(withJSONObject: json).write(to: cacheFile)
+    #expect(cache.load(folder: dir, urls: [photo], settings: CullSettings()).isEmpty)
+}
+
+@Test func strippingLocationAlsoDropsIPTCPlaceNames() {
+    let iptc: [CFString: Any] = [kCGImagePropertyIPTCCity: "Springfield", kCGImagePropertyIPTCSubLocation: "12 Elm St",
+                                 kCGImagePropertyIPTCCountryPrimaryLocationName: "Nowhere", kCGImagePropertyIPTCCaptionAbstract: "Wedding"]
+    let properties: [CFString: Any] = [kCGImagePropertyIPTCDictionary: iptc, kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 1.0]]
+    var options = JPEGExporter.Options()
+    options.stripLocation = true
+    let stripped = JPEGExporter.metadata(from: properties, options: options)
+    let out = stripped[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
+    #expect(stripped[kCGImagePropertyGPSDictionary] == nil)
+    #expect(out?[kCGImagePropertyIPTCCity] == nil && out?[kCGImagePropertyIPTCSubLocation] == nil)
+    #expect(out?[kCGImagePropertyIPTCCountryPrimaryLocationName] == nil)
+    #expect(out?[kCGImagePropertyIPTCCaptionAbstract] as? String == "Wedding")
+    options.stripLocation = false
+    let kept = JPEGExporter.metadata(from: properties, options: options)[kCGImagePropertyIPTCDictionary] as? [CFString: Any]
+    #expect(kept?[kCGImagePropertyIPTCSubLocation] as? String == "12 Elm St")
+}
+
 @Test func straighteningLevelsTheHorizon() throws {
     // Sky over ground, with the boundary tilted 4° counter-clockwise.
     let (w, h) = (600, 400)
@@ -720,4 +841,151 @@ func framed(horizon: Double? = nil, subject: CGRect? = nil) -> PhotoAnalysis {
     }
     #expect(tilt(tilted) > 25)
     #expect(tilt(level) <= 2)
+}
+
+// MARK: - Second round of fixes
+
+/// A PNG that declares `width`×`height` pixels but holds almost no data.
+func declaredPNG(width: UInt32, height: UInt32) -> Data {
+    func crc32(_ bytes: [UInt8]) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in bytes {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+        }
+        return ~crc
+    }
+    func be(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
+    func chunk(_ type: String, _ body: [UInt8]) -> [UInt8] {
+        let typed = Array(type.utf8) + body
+        return be(UInt32(body.count)) + typed + be(crc32(typed))
+    }
+    let header = be(width) + be(height) + [8, 0, 0, 0, 0]  // 8-bit grayscale
+    let empty: [UInt8] = [0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]
+    return Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + chunk("IHDR", header) + chunk("IDAT", empty) + chunk("IEND", []))
+}
+
+@Test func refusesToExportImagesClaimingHugeDimensions() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let bomb = dir.appendingPathComponent("bomb.png")
+    try declaredPNG(width: 40_000, height: 40_000).write(to: bomb)
+    var photo = Culler.cull([analysis("bomb.png")], settings: CullSettings()).photos[0]
+    photo.analysis.url = bomb
+    #expect(throws: CullError.self) {
+        try JPEGExporter.export(photo, to: dir, options: .init(maxPixelSize: nil))
+    }
+    #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("bomb.jpg").path))
+}
+
+@Test func sneakPeeksDropSerialNumbersButKeepCredit() {
+    let exif: [CFString: Any] = [
+        kCGImagePropertyExifBodySerialNumber: "012345", kCGImagePropertyExifLensSerialNumber: "LENS9",
+        kCGImagePropertyExifCameraOwnerName: "Jane Doe", kCGImagePropertyExifFNumber: 2.8,
+    ]
+    let tiff: [CFString: Any] = [kCGImagePropertyTIFFArtist: "Jane Doe Photo", kCGImagePropertyTIFFCopyright: "© Jane"]
+    let out = JPEGExporter.metadata(
+        from: [kCGImagePropertyExifDictionary: exif, kCGImagePropertyTIFFDictionary: tiff],
+        options: .init(stripLocation: false)
+    )
+    let kept = out[kCGImagePropertyExifDictionary] as? [CFString: Any]
+    #expect(kept?[kCGImagePropertyExifBodySerialNumber] == nil)
+    #expect(kept?[kCGImagePropertyExifLensSerialNumber] == nil)
+    #expect(kept?[kCGImagePropertyExifCameraOwnerName] == nil)
+    #expect(kept?[kCGImagePropertyExifFNumber] as? Double == 2.8)
+    let credit = out[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+    #expect(credit?[kCGImagePropertyTIFFArtist] as? String == "Jane Doe Photo")
+    #expect(credit?[kCGImagePropertyTIFFCopyright] as? String == "© Jane")
+}
+
+func raw(_ name: String, in dir: URL, orientation: Int? = nil, framing: FramingSuggestion?) throws -> CulledPhoto {
+    let url = dir.appendingPathComponent(name)
+    try Data().write(to: url)
+    var photo = Culler.cull([analysis(name)], settings: CullSettings()).photos[0]
+    photo.analysis.url = url
+    photo.analysis.orientation = orientation
+    photo.assessment.framing = framing
+    return photo
+}
+
+func xmpValue(_ url: URL, _ path: String) throws -> String? {
+    let metadata = try #require(CGImageMetadataCreateFromXMPData(Data(contentsOf: url) as CFData))
+    return CGImageMetadataCopyStringValueWithPath(metadata, nil, path as CFString) as String?
+}
+
+@Test func suggestedCropsAreUpdatedOrWithdrawnLater() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let first = FramingSuggestion(angle: 2, crop: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+    var photo = try raw("IMG_1.CR2", in: dir, framing: first)
+    let sidecar = dir.appendingPathComponent("IMG_1.xmp")
+
+    _ = try MetadataWriter.write(photo, embed: false, framing: true)
+    #expect(try xmpValue(sidecar, "crs:CropAngle") == "2.0000")
+    #expect(try xmpValue(sidecar, "cullhawk:SuggestedCrop") == "True")
+
+    // A new suggestion replaces Cullhawk's earlier one.
+    photo.assessment.framing = FramingSuggestion(angle: -1, crop: CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6))
+    _ = try MetadataWriter.write(photo, embed: false, framing: true)
+    #expect(try xmpValue(sidecar, "crs:CropAngle") == "-1.0000")
+
+    // Exporting without framing takes it back.
+    _ = try MetadataWriter.write(photo, embed: false, framing: false)
+    #expect(try xmpValue(sidecar, "crs:HasCrop") == "False")
+    #expect(try xmpValue(sidecar, "crs:CropAngle") == "0.0000")
+    #expect(try xmpValue(sidecar, "xmp:Rating") != nil)
+}
+
+@Test func rotatedFilesGetNoSuggestedCrop() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let framing = FramingSuggestion(angle: 2, crop: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8))
+    // Orientation 6: a portrait frame stored sideways, as most cameras do.
+    _ = try MetadataWriter.write(try raw("IMG_2.CR2", in: dir, orientation: 6, framing: framing), embed: false, framing: true)
+    let sidecar = dir.appendingPathComponent("IMG_2.xmp")
+    #expect(try xmpValue(sidecar, "crs:HasCrop") == nil)
+    #expect(try xmpValue(sidecar, "xmp:Rating") != nil)
+}
+
+@Test func tiedAlternatesSayWhatDecided() {
+    let result = Culler.cull([
+        analysis("a.jpg", seconds: 0),
+        analysis("b.jpg", seconds: 1),
+    ], settings: CullSettings())
+    #expect(photo(result, "a.jpg").decision == .pick)
+    #expect(photo(result, "b.jpg").reason == "alternate: #2 of 2, same score as a.jpg, which was taken first")
+}
+
+@Test func foldersAndBrokenLinksAreNotPhotos() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let fm = FileManager.default
+    try fm.createDirectory(at: dir.appendingPathComponent("folder.jpg"), withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: dir.appendingPathComponent("broken.jpg"), withDestinationURL: dir.appendingPathComponent("missing.jpg"))
+    try Data().write(to: dir.appendingPathComponent("real.jpg"))
+    #expect(try Culler.findPhotos(in: dir, recursive: true).map(\.lastPathComponent) == ["real.jpg"])
+}
+
+@Test func exportsInsideTheShootAreRecognised() {
+    let shoot = URL(fileURLWithPath: "/Shoots/wedding", isDirectory: true)
+    #expect(Culler.isInside(shoot, folder: shoot))
+    #expect(Culler.isInside(shoot.appendingPathComponent("peeks"), folder: shoot))
+    #expect(!Culler.isInside(URL(fileURLWithPath: "/Shoots/wedding-peeks"), folder: shoot))
+    #expect(!Culler.isInside(URL(fileURLWithPath: "/Shoots"), folder: shoot))
+}
+
+@Test func cacheSurvivesMetadataOnlyRewrites() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let photoURL = dir.appendingPathComponent("a.jpg")
+    try writeJPEG(texture(), to: photoURL)
+    let cache = AnalysisCache(directory: dir.appendingPathComponent("cache"))
+    var measured = analysis("a.jpg")
+    measured.url = photoURL
+    try cache.save(folder: dir, analyses: [measured], settings: CullSettings())
+
+    try MetadataWriter.writeEmbedded(photoURL, stars: 4, label: "Green")
+    #expect(cache.load(folder: dir, urls: [photoURL], settings: CullSettings()).isEmpty)
+    try cache.refresh(folder: dir, urls: [photoURL])
+    #expect(cache.load(folder: dir, urls: [photoURL], settings: CullSettings())[photoURL] != nil)
 }

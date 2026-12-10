@@ -18,6 +18,8 @@ public enum CullError: Error, CustomStringConvertible {
 struct LoadedImage {
     var image: CGImage
     var captureDate: Date?
+    /// The file's EXIF orientation, 1 to 8, when it records one.
+    var orientation: Int?
 }
 
 enum ImageLoader {
@@ -37,7 +39,11 @@ enum ImageLoader {
             throw CullError.unreadableImage(url)
         }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        return LoadedImage(image: image, captureDate: captureDate(from: properties))
+        return LoadedImage(
+            image: image,
+            captureDate: captureDate(from: properties),
+            orientation: properties?[kCGImagePropertyOrientation] as? Int
+        )
     }
 
     static func captureDate(from properties: [CFString: Any]?) -> Date? {

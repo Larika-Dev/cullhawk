@@ -6,7 +6,7 @@ import Foundation
 /// and modification date are unchanged and the analysis-time settings match.
 public struct AnalysisCache: Sendable {
     /// Bump when measurements change meaning, to discard old caches.
-    static let formatVersion = 2
+    static let formatVersion = 3
 
     public let directory: URL
 
@@ -46,9 +46,13 @@ public struct AnalysisCache: Sendable {
             guard
                 let entry = file.entries[url.path],
                 let (size, modified) = Self.fingerprint(url),
-                entry.fileSize == size, entry.modified == modified
+                entry.fileSize == size, entry.modified == modified,
+                // Exports write to analysis.url, so a cache entry must not point elsewhere.
+                entry.analysis.url.standardizedFileURL.path == url.standardizedFileURL.path
             else { continue }
-            valid[url] = entry.analysis
+            var analysis = entry.analysis
+            analysis.url = url
+            valid[url] = analysis
         }
         return valid
     }
@@ -64,6 +68,23 @@ public struct AnalysisCache: Sendable {
         let file = File(version: Self.formatVersion, signature: Self.signature(settings), entries: entries)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(file).write(to: fileURL(for: folder), options: .atomic)
+    }
+
+    /// Updates the remembered size and date of `urls` after Cullhawk rewrote
+    /// only their metadata, so the shoot isn't analysed again next time.
+    public func refresh(folder: URL, urls: [URL]) throws {
+        let fileURL = fileURL(for: folder)
+        guard
+            let data = try? Data(contentsOf: fileURL),
+            var file = try? JSONDecoder().decode(File.self, from: data)
+        else { return }
+        for url in urls {
+            guard var entry = file.entries[url.path], let (size, modified) = Self.fingerprint(url) else { continue }
+            entry.fileSize = size
+            entry.modified = modified
+            file.entries[url.path] = entry
+        }
+        try JSONEncoder().encode(file).write(to: fileURL, options: .atomic)
     }
 
     public func remove(folder: URL) {

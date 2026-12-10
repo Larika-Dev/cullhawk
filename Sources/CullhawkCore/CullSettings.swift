@@ -102,11 +102,13 @@ public struct CullSettings: Sendable, Codable, Equatable {
     public enum LoadError: Error, CustomStringConvertible {
         case notAnObject
         case unknownKeys([String])
+        case invalidValue(String)
 
         public var description: String {
             switch self {
             case .notAnObject: "settings must be a JSON object"
             case .unknownKeys(let keys): "unknown settings: \(keys.joined(separator: ", "))"
+            case .invalidValue(let reason): "invalid settings: \(reason)"
             }
         }
     }
@@ -123,6 +125,15 @@ public struct CullSettings: Sendable, Codable, Equatable {
         let unknown = Set(overrides.keys).subtracting(defaults.keys)
         guard unknown.isEmpty else { throw LoadError.unknownKeys(unknown.sorted()) }
         let merged = defaults.merging(overrides) { _, override in override }
-        return try JSONDecoder().decode(CullSettings.self, from: JSONSerialization.data(withJSONObject: merged))
+        let settings = try JSONDecoder().decode(CullSettings.self, from: JSONSerialization.data(withJSONObject: merged))
+        // Values the culler builds ranges or counts from; anything else would trap mid-cull.
+        guard settings.minTiltDegrees <= settings.maxTiltDegrees else {
+            throw LoadError.invalidValue("minTiltDegrees is above maxTiltDegrees")
+        }
+        guard settings.picksPerGroup >= 1 else { throw LoadError.invalidValue("picksPerGroup must be at least 1") }
+        guard settings.analysisMaxPixelSize > 0 else {
+            throw LoadError.invalidValue("analysisMaxPixelSize must be positive")
+        }
+        return settings
     }
 }

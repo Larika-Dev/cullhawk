@@ -27,6 +27,11 @@ extension Issue {
 }
 
 enum Explanation {
+    /// What decides between near-identical frames, as `Culler.rank` compares it.
+    static func faces(_ a: Assessment) -> (Double, Double, Double) {
+        (a.breakdown.faceQuality ?? 0, a.breakdown.expression ?? 0, a.breakdown.eyes ?? 0)
+    }
+
     /// One line on why `photo` got its decision. `group` is its group, best first.
     static func reason(for photo: CulledPhoto, in group: [CulledPhoto]) -> String {
         let a = photo.assessment
@@ -50,10 +55,17 @@ enum Explanation {
                 return "alternate: #\(photo.rank) of \(group.count) (score \(score))" + also
             }
             let gap = pick.assessment.score - a.score
-            let comparison = gap > 0
-                ? String(format: "%.1f below", gap)
-                : "faces not as good as"
-            return "alternate: #\(photo.rank) of \(group.count), \(comparison) \(pick.analysis.url.lastPathComponent)" + also
+            let name = pick.analysis.url.lastPathComponent
+            let comparison: String
+            if gap >= 0.05 {
+                comparison = String(format: "%.1f below %@", gap, name)
+            } else if faces(pick.assessment) > faces(a) {
+                comparison = "faces not as good as \(name)"
+            } else {
+                // Same score and faces: the order they were taken in decided.
+                comparison = "same score as \(name), which was taken first"
+            }
+            return "alternate: #\(photo.rank) of \(group.count), \(comparison)" + also
         }
     }
 }

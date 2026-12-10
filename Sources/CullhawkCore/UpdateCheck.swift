@@ -82,10 +82,32 @@ public enum UpdateCheck {
                 version: version,
                 name: r.name?.isEmpty == false ? r.name! : r.tag_name,
                 notes: r.body ?? "",
-                page: r.html_url,
+                page: releasePage(r.html_url),
                 isPrerelease: r.prerelease || version.prerelease != nil
             )
         }
+    }
+
+    /// The page to open for a release. Only Cullhawk's own release pages on
+    /// github.com are trusted; anything else (file:, smb:, other hosts or app
+    /// schemes) falls back to the releases list.
+    static func releasePage(_ url: URL) -> URL {
+        let fallback = URL(string: "https://github.com/\(repository)/releases")!
+        // Only the exact shape of one of our release pages, /<owner>/<repo>/releases/tag/<tag>.
+        // A prefix check isn't enough: browsers resolve "..", including encoded as
+        // %2e%2e, so "/Larika-Dev/cullhawk/releases/../../../evil" would leave the repo.
+        guard url.scheme?.lowercased() == "https", url.host?.lowercased() == "github.com",
+              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+              !path.contains("%")
+        else { return fallback }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).map { $0.lowercased() }
+        let expected = ["", ] + repository.lowercased().split(separator: "/").map(String.init) + ["releases", "tag"]
+        guard parts.count == expected.count + 1, Array(parts.dropLast()) == expected,
+              let tag = parts.last, !tag.isEmpty, tag.contains(where: { $0.isLetter || $0.isNumber }),
+              tag.allSatisfy({ $0.isLetter || $0.isNumber || "-._".contains($0) })
+        else { return fallback }
+        return url
     }
 
     static func newest(in releases: [Release], newerThan current: AppVersion, includePrereleases: Bool) -> Release? {

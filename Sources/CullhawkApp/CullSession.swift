@@ -33,6 +33,8 @@ struct ExportSummary {
     var skipped = 0
     var jpegs = 0
     var failures: [String] = []
+    /// Photos whose own metadata was rewritten.
+    var embeddedPhotos: [URL] = []
 }
 
 /// Everything about the open shoot. One per window.
@@ -124,6 +126,8 @@ final class CullSession {
         }
 
         analysisTask?.cancel()
+        // Decisions from the last shoot can't be undone in this one.
+        undoManager?.removeAllActions()
         self.folder = folder
         addRecent(folder)
         overrides = DecisionStore.load(folder: folder)
@@ -179,6 +183,7 @@ final class CullSession {
 
     func closeShoot() {
         cancelAnalysis()
+        undoManager?.removeAllActions()
         result = nil
         analyses = []
         folder = nil
@@ -209,7 +214,7 @@ final class CullSession {
         guard !analyses.isEmpty else { return }
         let culled = Culler.cull(analyses, settings: settings)
         result = culled
-        photoIndex = Dictionary(uniqueKeysWithValues: culled.photos.enumerated().map { ($1.id, $0) })
+        photoIndex = Dictionary(culled.photos.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         rebuild()
     }
 
@@ -321,9 +326,21 @@ final class CullSession {
     }
 
     private func neighbour(of url: URL, offset: Int) -> URL? {
-        guard let index = visible.firstIndex(of: url) else { return visible.first }
+        guard let index = visible.firstIndex(of: url) else { return nearestVisible(to: url, after: offset > 0) }
         let target = index + offset
         return visible.indices.contains(target) ? visible[target] : nil
+    }
+
+    /// When the selected photo has just dropped out of the filter, steps from
+    /// where it sat in the unfiltered order rather than back to the top.
+    private func nearestVisible(to url: URL, after: Bool) -> URL? {
+        guard let result else { return visible.first }
+        let all = result.groups.flatMap { $0.ranked.map { result.photos[$0].id } }
+        guard let position = all.firstIndex(of: url) else { return visible.first }
+        let shown = Set(visible)
+        return after
+            ? all[(position + 1)...].first(where: shown.contains)
+            : all[..<position].last(where: shown.contains)
     }
 
     func selectNext() {
@@ -340,8 +357,10 @@ final class CullSession {
     func selectPreviousMoment() { jumpMoment(by: -1) }
 
     private func jumpMoment(by offset: Int) {
-        guard let url = selection, let current = moments.firstIndex(where: { $0.photos.contains(url) }) else {
-            return select(moments.first?.photos.first)
+        guard let url = selection else { return select(moments.first?.photos.first) }
+        guard let current = moments.firstIndex(where: { $0.photos.contains(url) }) else {
+            guard let nearest = nearestVisible(to: url, after: offset > 0) else { return }
+            return select(moments.first { $0.photos.contains(nearest) }?.photos.first)
         }
         let target = current + offset
         if moments.indices.contains(target) { select(moments[target].photos.first) }
@@ -370,21 +389,34 @@ final class CullSession {
     /// straighten and crop.
     func exportToLightroom(embed: Bool, framing: Bool) async -> ExportSummary {
         let photos = decidedPhotos
+        let folder = folder
         return await Task.detached(priority: .userInitiated) {
             var summary = ExportSummary()
             for photo in photos {
                 do {
                     switch try MetadataWriter.write(photo, embed: embed, framing: framing) {
                     case .sidecar: summary.sidecars += 1
-                    case .embedded: summary.embedded += 1
+                    case .embedded:
+                        summary.embedded += 1
+                        summary.embeddedPhotos.append(photo.id)
                     case .skipped: summary.skipped += 1
                     }
                 } catch {
                     summary.failures.append(String(describing: error))
                 }
             }
+            // Only metadata changed, so the cached analyses still hold.
+            if let folder, !summary.embeddedPhotos.isEmpty {
+                try? AnalysisCache.standard.refresh(folder: folder, urls: summary.embeddedPhotos)
+            }
             return summary
         }.value
+    }
+
+    /// Why `destination` can't take exports, or nil when it can.
+    func exportProblem(_ destination: URL) -> String? {
+        guard let folder, Culler.isInside(destination, folder: folder) else { return nil }
+        return "Choose a folder outside “\(folder.lastPathComponent)”. Files saved inside the shoot would be counted as photos next time you open it."
     }
 
     /// Saves JPEGs of the picks into `folder`, reporting progress as it goes.
@@ -394,7 +426,8 @@ final class CullSession {
         progress: @escaping @MainActor (Int, Int) -> Void
     ) async -> ExportSummary {
         let picks = decidedPhotos.filter { $0.decision == .pick }
-        return await Task.detached(priority: .userInitiated) {
+        // A detached task doesn't inherit cancellation, so pass Stop on to it.
+        let export = Task.detached(priority: .userInitiated) {
             var summary = ExportSummary()
             for (index, photo) in picks.enumerated() {
                 if Task.isCancelled { break }
@@ -407,7 +440,8 @@ final class CullSession {
                 await progress(index + 1, picks.count)
             }
             return summary
-        }.value
+        }
+        return await withTaskCancellationHandler { await export.value } onCancel: { export.cancel() }
     }
 
     /// Copies every pick (and its sidecar, if any) into a folder the photographer chooses.
@@ -419,6 +453,10 @@ final class CullSession {
         panel.canCreateDirectories = true
         panel.prompt = "Copy Picks Here"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
+        if let problem = exportProblem(destination) {
+            errorMessage = problem
+            return
+        }
 
         let picks = result.photos.filter { decision(for: $0) == .pick }.map(\.id)
         Task.detached(priority: .userInitiated) {
@@ -426,9 +464,8 @@ final class CullSession {
             var failed = 0
             for url in picks {
                 let sidecar = url.deletingPathExtension().appendingPathExtension("xmp")
-                for file in [url, sidecar] where fm.fileExists(atPath: file.path) {
-                    let target = destination.appendingPathComponent(file.lastPathComponent)
-                    guard !fm.fileExists(atPath: target.path) else { continue }
+                let targets = JPEGExporter.copyTargets(for: url, in: destination)
+                for (file, target) in [(url, targets.photo), (sidecar, targets.sidecar)] where fm.fileExists(atPath: file.path) {
                     do { try fm.copyItem(at: file, to: target) } catch { failed += 1 }
                 }
             }
@@ -488,11 +525,11 @@ enum DecisionStore {
             let data = try? Data(contentsOf: file(for: folder)),
             let stored = try? JSONDecoder().decode([String: Decision].self, from: data)
         else { return [:] }
-        return Dictionary(uniqueKeysWithValues: stored.map { (URL(fileURLWithPath: $0), $1) })
+        return Dictionary(stored.map { (URL(fileURLWithPath: $0), $1) }, uniquingKeysWith: { first, _ in first })
     }
 
     static func save(_ overrides: [URL: Decision], folder: URL) {
-        let stored = Dictionary(uniqueKeysWithValues: overrides.map { ($0.path, $1) })
+        let stored = Dictionary(overrides.map { ($0.path, $1) }, uniquingKeysWith: { first, _ in first })
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? JSONEncoder().encode(stored).write(to: file(for: folder), options: .atomic)
     }

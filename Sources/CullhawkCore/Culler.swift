@@ -55,6 +55,16 @@ public enum Culler {
     ]
     public static let otherExtensions: Set<String> = ["jpg", "jpeg", "heic", "heif", "tif", "tiff", "png"]
 
+    /// Whether `url` is safe to hand to the system to open: after following
+    /// symlinks it must be a regular file with a photo extension, so a link
+    /// named like a photo can't launch an app or script.
+    public static func isOpenablePhoto(_ url: URL) -> Bool {
+        let target = url.resolvingSymlinksInPath()
+        let ext = target.pathExtension.lowercased()
+        guard rawExtensions.contains(ext) || otherExtensions.contains(ext) else { return false }
+        return (try? target.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+
     /// Finds photos under `folder`. When a RAW and a JPEG share a name
     /// (RAW+JPEG shooting), only the RAW is kept.
     public static func findPhotos(in folder: URL, recursive: Bool) throws -> [URL] {
@@ -67,10 +77,8 @@ public enum Culler {
         } else {
             urls = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
         }
-        urls = urls.filter {
-            let ext = $0.pathExtension.lowercased()
-            return rawExtensions.contains(ext) || otherExtensions.contains(ext)
-        }
+        // Folders named like photos and broken links aren't photos.
+        urls = urls.filter(isOpenablePhoto)
 
         let rawStems = Set(urls.filter { rawExtensions.contains($0.pathExtension.lowercased()) }.map { $0.deletingPathExtension().path })
         return urls
@@ -121,6 +129,14 @@ public enum Culler {
             }
             return results.compactMap { $0 }
         }
+    }
+
+    /// Whether `destination` is `folder` or somewhere inside it. Exports saved
+    /// there would be found as photos the next time the shoot is opened.
+    public static func isInside(_ destination: URL, folder: URL) -> Bool {
+        let d = destination.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        let f = folder.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        return d.count >= f.count && Array(d.prefix(f.count)) == f
     }
 
     /// Scores, groups and decides. Pure: no I/O.

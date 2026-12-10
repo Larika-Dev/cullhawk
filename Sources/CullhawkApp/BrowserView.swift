@@ -73,9 +73,9 @@ private struct MomentRow: View {
             }
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 10) {
-                    ForEach(Array(moment.photos.enumerated()), id: \.element) { index, url in
+                    ForEach(moment.photos, id: \.self) { url in
                         if let photo = session.photo(url) {
-                            ThumbnailCell(photo: photo, size: thumbnailSize, isBest: index == 0 && moment.photos.count > 1)
+                            ThumbnailCell(photo: photo, size: thumbnailSize, isBest: photo.rank == 1 && moment.frameCount > 1)
                         }
                     }
                 }
@@ -247,6 +247,8 @@ struct PhotoContextMenu: View {
             withAnimation(Theme.bouncy) { session.isLoupePresented = true }
         }
         Button("Show in Finder") { session.revealInFinder(photo.id) }
-        Button("Open in Default App") { NSWorkspace.shared.open(photo.id) }
+        Button("Open in Default App") {
+            if Culler.isOpenablePhoto(photo.id) { NSWorkspace.shared.open(photo.id) }
+        }
     }
 }
