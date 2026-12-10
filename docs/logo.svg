@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Cullhawk</title>
+  <defs><clipPath id="t"><rect width="1024" height="1024" rx="228"/></clipPath></defs>
+  <rect width="1024" height="1024" rx="228" fill="#000000"/>
+  <g clip-path="url(#t)">
+    <path fill="#ffffff" d="M955 446 C760 378 520 356 330 382 C198 400 108 470 98 582 C92 662 112 732 152 800 C160 720 196 652 262 612 C292 594 308 580 318 570 L862 490 Z"/>
+    <path fill="#ff6a00" d="M332 580 L844 508 C730 700 480 770 332 580 Z"/>
+    <path fill="#000000" d="M488 556 L548 548 L516 690 Z"/>
+  </g>
+</svg>
