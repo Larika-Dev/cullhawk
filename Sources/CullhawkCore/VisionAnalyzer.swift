@@ -29,6 +29,9 @@ public struct FaceResult: Sendable, Codable {
     /// find this face.
     public var isSmiling: Bool?
     public var detectorEyesClosed: Bool?
+    /// Vision feature print of the face and hair, for telling people apart
+    /// across a shoot. Only main faces get one.
+    public var featurePrint: [Float]?
 
     public init(
         boundingBox: CGRect,
@@ -44,7 +47,8 @@ public struct FaceResult: Sendable, Codable {
         isPrimary: Bool,
         touchesEdge: Bool = false,
         isSmiling: Bool? = nil,
-        detectorEyesClosed: Bool? = nil
+        detectorEyesClosed: Bool? = nil,
+        featurePrint: [Float]? = nil
     ) {
         self.boundingBox = boundingBox
         self.captureQuality = captureQuality
@@ -60,6 +64,33 @@ public struct FaceResult: Sendable, Codable {
         self.touchesEdge = touchesEdge
         self.isSmiling = isSmiling
         self.detectorEyesClosed = detectorEyesClosed
+        self.featurePrint = featurePrint
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case boundingBox, captureQuality, leftEyeOpenness, rightEyeOpenness, yaw, pitch, roll
+        case faceSharpness, eyeSharpness, exposure, isPrimary, touchesEdge, isSmiling, detectorEyesClosed, featurePrint
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(boundingBox, forKey: .boundingBox)
+        try c.encodeIfPresent(captureQuality, forKey: .captureQuality)
+        try c.encodeIfPresent(leftEyeOpenness, forKey: .leftEyeOpenness)
+        try c.encodeIfPresent(rightEyeOpenness, forKey: .rightEyeOpenness)
+        try c.encodeIfPresent(yaw, forKey: .yaw)
+        try c.encodeIfPresent(pitch, forKey: .pitch)
+        try c.encodeIfPresent(roll, forKey: .roll)
+        try c.encode(faceSharpness, forKey: .faceSharpness)
+        try c.encodeIfPresent(eyeSharpness, forKey: .eyeSharpness)
+        try c.encode(exposure, forKey: .exposure)
+        try c.encode(isPrimary, forKey: .isPrimary)
+        try c.encode(touchesEdge, forKey: .touchesEdge)
+        try c.encodeIfPresent(isSmiling, forKey: .isSmiling)
+        try c.encodeIfPresent(detectorEyesClosed, forKey: .detectorEyesClosed)
+        if encoder.userInfo[.omitFeaturePrints] as? Bool != true {
+            try c.encodeIfPresent(featurePrint, forKey: .featurePrint)
+        }
     }
 
     /// The sharpness that decides whether focus landed: the eyes when found.
@@ -163,6 +194,7 @@ enum VisionAnalyzer {
             let rightEye = face.landmarks?.rightEye?.pointsInImage(imageSize: imageSize)
             let expression = expressions.max { overlap($0.box, topLeftBox) < overlap($1.box, topLeftBox) }
                 .flatMap { overlap($0.box, topLeftBox) > 0.3 ? $0 : nil }
+            let isPrimary = box.height >= settings.minFaceHeight && box.width * box.height >= largestArea * 0.25
 
             return FaceResult(
                 boundingBox: topLeftBox,
@@ -177,12 +209,26 @@ enum VisionAnalyzer {
                     gray.peakSharpness(in: $0, grid: 2, topFraction: 0.5, noiseSigma: noiseSigma)
                 },
                 exposure: gray.exposure(in: faceRect),
-                isPrimary: box.height >= settings.minFaceHeight && box.width * box.height >= largestArea * 0.25,
+                isPrimary: isPrimary,
                 touchesEdge: box.minX < margin || box.minY < margin || box.maxX > 1 - margin || box.maxY > 1 - margin,
                 isSmiling: expression?.smiling,
-                detectorEyesClosed: expression?.eyesClosed
+                detectorEyesClosed: expression?.eyesClosed,
+                featurePrint: isPrimary ? facePrint(box, handler: handler) : nil
             )
         }
+    }
+
+    /// A feature print of the face with some hair and collar around it, which
+    /// helps tell apart people who look alike at this size.
+    private static func facePrint(_ box: CGRect, handler: VNImageRequestHandler) -> [Float]? {
+        // Vision's normalized, bottom-left coordinates.
+        let padded = box.insetBy(dx: -box.width * 0.25, dy: -box.height * 0.25)
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !padded.isNull, padded.width > 0, padded.height > 0 else { return nil }
+        let request = VNGenerateImageFeaturePrintRequest()
+        request.regionOfInterest = padded
+        guard (try? handler.perform([request])) != nil else { return nil }
+        return request.results?.first.flatMap(floats)
     }
 
     private struct Expression {

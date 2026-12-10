@@ -13,6 +13,23 @@ struct SettingsView: View {
         @Bindable var session = session
         Form {
             Section {
+                Picker("Shoot type", selection: Binding(
+                    get: { session.settings.shootType },
+                    set: { type in
+                        var settings = session.settings
+                        type.apply(to: &settings)
+                        session.settings = settings
+                    }
+                )) {
+                    ForEach(ShootType.allCases) { Text($0.title).tag($0) }
+                }
+            } header: {
+                Text("Shoot")
+            } footer: {
+                Text(session.settings.shootType.summary).foregroundStyle(.secondary)
+            }
+
+            Section {
                 strictness("Focus", "How soft a frame can be before it’s rejected", value: focusStrictness)
                 strictness("Eyes", "How closed eyes can be before a frame is rejected", value: eyeStrictness)
                 strictness("Exposure", "How much clipping and darkness is tolerated", value: exposureStrictness)
@@ -37,6 +54,23 @@ struct SettingsView: View {
                 Stepper(value: $session.settings.picksPerGroup, in: 1...5) {
                     LabeledContent("Picks per moment", value: "\(session.settings.picksPerGroup)")
                 }
+                .disabled(session.settings.targetPicks > 0)
+                .help(session.settings.targetPicks > 0 ? "Off while culling to a set number of picks" : "")
+            }
+
+            Section {
+                LabeledContent("Matching") {
+                    HStack {
+                        Text("Strict").foregroundStyle(.secondary).font(.caption)
+                        Slider(value: $session.settings.personDistance, in: 0.45...0.85)
+                        Text("Loose").foregroundStyle(.secondary).font(.caption)
+                    }
+                }
+            } header: {
+                Text("People")
+            } footer: {
+                Text("How alike two faces from different moments must look to count as one person. Looser joins up more of someone’s photos but may mix up people who look alike.")
+                    .foregroundStyle(.secondary)
             }
 
             Section("Workflow") {

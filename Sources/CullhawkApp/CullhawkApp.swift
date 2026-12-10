@@ -75,6 +75,8 @@ struct CullhawkCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open Shoot…") { session.chooseFolder() }
                 .keyboardShortcut("o")
+            Button("Import from Cards…") { session.isImportPresented = true }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
             Menu("Open Recent") {
                 ForEach(session.recentFolders, id: \.self) { folder in
                     Button(folder.lastPathComponent) { session.open(folder) }
@@ -88,7 +90,7 @@ struct CullhawkCommands: Commands {
         }
 
         CommandGroup(after: .saveItem) {
-            Button("Export to Lightroom…") { session.isExportPresented = true }
+            Button("Export Ratings…") { session.isExportPresented = true }
                 .keyboardShortcut("e")
                 .disabled(!culling)
             Button("Export Sneak Peeks…") { session.isSneakPeekPresented = true }
@@ -97,6 +99,9 @@ struct CullhawkCommands: Commands {
             Button("Copy Picks to Folder…") { session.copyPicks() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(!culling)
+            Button("Save Subject Masks of Picks…") { session.isMaskExportPresented = true }
+                .disabled(!culling)
+            Button("Install Cullhawk Styles in Lightroom") { session.installStyles() }
             Divider()
             Button("Analyse Again") { session.reanalyze() }
                 .disabled(!culling)
@@ -130,10 +135,30 @@ struct CullhawkCommands: Commands {
             }
             .keyboardShortcut(.space, modifiers: [])
             .disabled(!hasSelection)
+            Button(session.isComparePresented && !session.comparesFaces ? "Close Compare" : "Compare Moment") {
+                withAnimation(Theme.bouncy) {
+                    let open = !(session.isComparePresented && !session.comparesFaces)
+                    session.comparesFaces = false
+                    session.isComparePresented = open
+                    if open { session.isLoupePresented = false }
+                }
+            }
+            .keyboardShortcut("k", modifiers: [])
+            .disabled(!hasSelection)
+            Button(session.isComparePresented && session.comparesFaces ? "Close Compare" : "Compare Faces") {
+                withAnimation(Theme.bouncy) {
+                    let open = !(session.isComparePresented && session.comparesFaces)
+                    session.comparesFaces = true
+                    session.isComparePresented = open
+                    if open { session.isLoupePresented = false }
+                }
+            }
+            .keyboardShortcut("k", modifiers: [.shift])
+            .disabled(!hasSelection)
             Button(session.zoomsToFaces ? "Show Whole Frame" : "Zoom to Faces") {
                 withAnimation(Theme.bouncy) {
                     session.zoomsToFaces.toggle()
-                    if session.zoomsToFaces { session.isLoupePresented = true }
+                    if session.zoomsToFaces && !session.isComparePresented { session.isLoupePresented = true }
                 }
             }
             .keyboardShortcut("z", modifiers: [])

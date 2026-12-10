@@ -13,6 +13,11 @@ struct CullView: View {
         } detail: {
             ZStack {
                 BrowserView(thumbnailSize: thumbnailSize)
+                if session.isComparePresented, session.selectedPhoto != nil {
+                    CompareView()
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        .zIndex(2)
+                }
                 if session.isLoupePresented, session.selectedPhoto != nil {
                     LoupeView()
                         .transition(.asymmetric(
@@ -23,6 +28,7 @@ struct CullView: View {
                 }
             }
             .animation(Theme.bouncy, value: session.isLoupePresented)
+            .animation(Theme.bouncy, value: session.isComparePresented)
             .inspector(isPresented: $session.isInspectorPresented) {
                 InspectorView()
                     .inspectorColumnWidth(min: 280, ideal: 330, max: 440)
@@ -33,6 +39,7 @@ struct CullView: View {
         .toolbar { toolbar }
         .sheet(isPresented: $session.isExportPresented) { ExportSheet() }
         .sheet(isPresented: $session.isSneakPeekPresented) { SneakPeekSheet() }
+        .sheet(isPresented: $session.isMaskExportPresented) { MaskSheet() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) else { return false }
             session.open(folder)
@@ -58,6 +65,30 @@ struct CullView: View {
             .pickerStyle(.segmented)
             .labelStyle(.iconOnly)
             .help("Moments groups near-duplicates (⌘1). Grid shows every frame (⌘2).")
+        }
+        ToolbarItem {
+            Menu {
+                Picker("Shoot Type", selection: Binding(
+                    get: { session.settings.shootType },
+                    set: { type in
+                        var settings = session.settings
+                        type.apply(to: &settings)
+                        session.settings = settings
+                    }
+                )) {
+                    ForEach(ShootType.allCases) { type in
+                        Text(type.title).tag(type)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label(session.settings.shootType.title, systemImage: "camera.aperture")
+                    .labelStyle(.titleAndIcon)
+            }
+            .help(session.settings.shootType.summary)
+        }
+        ToolbarItem {
+            FilterButton()
         }
         ToolbarItem {
             HStack(spacing: 6) {
@@ -106,6 +137,20 @@ struct SidebarView: View {
                 if session.standoutCount > 0 {
                     row(.standouts, "Standouts", "sparkles", Theme.accent)
                         .help("Frames Apple’s aesthetics model rates highly")
+                }
+            }
+            if !session.people.isEmpty {
+                Section("People") {
+                    ForEach(session.people.prefix(12)) { person in
+                        Label {
+                            Text(person.title)
+                        } icon: {
+                            PersonAvatar(person: person, diameter: 20)
+                        }
+                        .badge(person.photos.count)
+                        .tag(PhotoFilter.person(person.id))
+                        .help("Every frame \(person.title.lowercased()) is in")
+                    }
                 }
             }
             if !rejectIssues.isEmpty {
@@ -166,6 +211,72 @@ private struct ProgressSummary: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
+        }
+    }
+}
+
+/// Score and focus thresholds, and how many picks to keep.
+private struct FilterButton: View {
+    @Environment(CullSession.self) private var session
+    @State private var isPresented = false
+
+    var body: some View {
+        @Bindable var session = session
+        Button {
+            isPresented.toggle()
+        } label: {
+            Label("Filter and Target", systemImage: session.hasThresholds || session.settings.targetPicks > 0
+                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .help("Filter by score or focus, or cull to a set number of picks")
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            Form {
+                Section("Show only") {
+                    LabeledContent("Score at least") {
+                        HStack {
+                            Slider(value: $session.minimumScore, in: 0...95, step: 5)
+                            Text("\(Int(session.minimumScore))").monospacedDigit().frame(width: 26, alignment: .trailing)
+                        }
+                    }
+                    LabeledContent("Focus at least") {
+                        HStack {
+                            Slider(value: $session.minimumFocus, in: 0...0.95, step: 0.05)
+                            Text(session.minimumFocus, format: .percent.precision(.fractionLength(0)))
+                                .monospacedDigit().frame(width: 36, alignment: .trailing)
+                        }
+                    }
+                    if session.hasThresholds {
+                        Button("Clear") {
+                            session.minimumScore = 0
+                            session.minimumFocus = 0
+                        }
+                    }
+                }
+                Section {
+                    Toggle("Cull to a set number of picks", isOn: Binding(
+                        get: { session.settings.targetPicks > 0 },
+                        set: { session.settings.targetPicks = $0 ? max(1, min(session.count, 300)) : 0 }
+                    ))
+                    if session.settings.targetPicks > 0 {
+                        LabeledContent("Picks") {
+                            TextField("Picks", value: Binding(
+                                get: { session.settings.targetPicks },
+                                set: { session.settings.targetPicks = max(1, $0) }
+                            ), format: .number)
+                            .frame(width: 70)
+                            .multilineTextAlignment(.trailing)
+                        }
+                    }
+                } header: {
+                    Text("Target")
+                } footer: {
+                    Text("Takes the best frame of the strongest moments first, then second-best frames, so the whole day stays covered.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .frame(width: 340)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

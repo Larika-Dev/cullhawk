@@ -77,6 +77,10 @@ public struct Assessment: Sendable, Codable {
     public var eyeStates: [EyeState?] = []
     /// A suggested straighten and crop, when the frame would benefit.
     public var framing: FramingSuggestion?
+    /// A tight 4:5 crop on the main face, when there's one clear person.
+    public var headshot: FramingSuggestion?
+    /// A suggested exposure correction, when the frame is noticeably off.
+    public var tone: ToneSuggestion?
 
     public var rejects: [Issue] { issues.filter { $0.severity == .reject } }
     public var warnings: [Issue] { issues.filter { $0.severity == .warning } }
@@ -84,10 +88,6 @@ public struct Assessment: Sendable, Codable {
 }
 
 public enum Scoring {
-    static let weights = (
-        focus: 0.35, eyes: 0.2, exposure: 0.15, faceQuality: 0.1, aesthetics: 0.1, composition: 0.1, expression: 0.05
-    )
-
     /// Maps a Laplacian variance onto 0...1 on a log scale between the floor and ceiling.
     public static func sharpnessScore(_ variance: Double, settings: CullSettings) -> Double {
         guard variance > settings.sharpnessFloor else { return 0 }
@@ -123,19 +123,22 @@ public enum Scoring {
             expression: smiles(primaryFaces)
         )
 
-        let w = weights
+        let s = settings
         let parts: [(Double?, Double)] = [
-            (breakdown.focus, w.focus), (breakdown.eyes, w.eyes), (breakdown.exposure, w.exposure),
-            (breakdown.faceQuality, w.faceQuality), (breakdown.aesthetics, w.aesthetics),
-            (breakdown.composition, w.composition), (breakdown.expression, w.expression),
+            (breakdown.focus, s.focusWeight), (breakdown.eyes, s.eyesWeight), (breakdown.exposure, s.exposureWeight),
+            (breakdown.faceQuality, s.faceQualityWeight), (breakdown.aesthetics, s.aestheticsWeight),
+            (breakdown.composition, s.compositionWeight), (breakdown.expression, s.expressionWeight),
         ]
-        let applicable = parts.compactMap { value, weight in value.map { ($0, weight) } }
-        let weighted = applicable.reduce(0) { $0 + $1.0 * $1.1 } / applicable.reduce(0) { $0 + $1.1 }
+        let applicable = parts.compactMap { value, weight in value.map { ($0, weight) } }.filter { $0.1 > 0 }
+        let total = applicable.reduce(0) { $0 + $1.1 }
+        let weighted = total > 0 ? applicable.reduce(0) { $0 + $1.0 * $1.1 } / total : 0
         let warnings = issues.filter { $0.severity == .warning }.count
         let score = min(100, max(0, 100 * weighted - settings.warningPenalty * Double(warnings)))
         return Assessment(
             score: score, breakdown: breakdown, issues: issues, eyeStates: eyeStates,
-            framing: Framing.suggest(for: photo, settings: settings)
+            framing: Framing.suggest(for: photo, settings: settings),
+            headshot: Framing.headshot(for: photo, settings: settings),
+            tone: Tone.suggest(for: photo)
         )
     }
 

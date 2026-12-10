@@ -33,7 +33,7 @@ enum Explanation {
     }
 
     /// One line on why `photo` got its decision. `group` is its group, best first.
-    static func reason(for photo: CulledPhoto, in group: [CulledPhoto]) -> String {
+    static func reason(for photo: CulledPhoto, in group: [CulledPhoto], target: Int = 0) -> String {
         let a = photo.assessment
         let score = String(format: "%.0f", a.score)
         let warnings = a.warnings.map(\.label).joined(separator: ", ")
@@ -43,16 +43,19 @@ enum Explanation {
         case .reject:
             return "rejected: " + a.rejects.map(\.label).joined(separator: ", ") + also
         case .pick:
-            let context = group.count == 1 ? "only frame of this moment" : "best of \(group.count)"
+            let context = group.count == 1 ? "only frame of this moment"
+                : photo.rank == 1 ? "best of \(group.count)" : "#\(photo.rank) of \(group.count)"
             var reason = "pick: \(context) (score \(score))"
+            if target > 0 { reason += ", one of the best \(target)" }
             // Say so when face quality, not the score, settled it.
-            if let higher = group.first(where: { $0.decision != .pick && $0.assessment.isUsable && $0.assessment.score > a.score }) {
+            if photo.rank == 1, let higher = group.first(where: { $0.decision != .pick && $0.assessment.isUsable && $0.assessment.score > a.score }) {
                 reason += ", over \(higher.analysis.url.lastPathComponent) for better faces"
             }
             return reason + also
         case .alternate:
             guard let pick = group.first(where: { $0.decision == .pick }) else {
-                return "alternate: #\(photo.rank) of \(group.count) (score \(score))" + also
+                let why = target > 0 ? ", left out to keep the shoot to \(target) picks" : ""
+                return "alternate: #\(photo.rank) of \(group.count) (score \(score))\(why)" + also
             }
             let gap = pick.assessment.score - a.score
             let name = pick.analysis.url.lastPathComponent

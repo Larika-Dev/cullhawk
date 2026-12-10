@@ -96,6 +96,29 @@ public struct CullSettings: Sendable, Codable, Equatable {
     public var tieMargin = 2.0
     /// Points taken off the 0...100 score for each warning.
     public var warningPenalty = 3.0
+    /// Cull the whole shoot down to this many picks, best moments first, or
+    /// 0 to pick `picksPerGroup` from every moment instead.
+    public var targetPicks = 0
+
+    // MARK: Shoot type and weights
+
+    /// The kind of shoot the weights and thresholds were set for. Changing it
+    /// only labels the settings: `ShootType.apply(to:)` changes the values.
+    public var shootType = ShootType.wedding
+    /// How much each part counts towards the score. Only their ratios matter.
+    public var focusWeight = 0.35
+    public var eyesWeight = 0.2
+    public var exposureWeight = 0.15
+    public var faceQualityWeight = 0.1
+    public var aestheticsWeight = 0.1
+    public var compositionWeight = 0.1
+    public var expressionWeight = 0.05
+
+    // MARK: People
+
+    /// Feature-print distance under which two faces from different moments
+    /// count as the same person. Within a moment people are followed by position.
+    public var personDistance = 0.65
 
     public init() {}
 
@@ -133,6 +156,12 @@ public struct CullSettings: Sendable, Codable, Equatable {
         guard settings.picksPerGroup >= 1 else { throw LoadError.invalidValue("picksPerGroup must be at least 1") }
         guard settings.analysisMaxPixelSize > 0 else {
             throw LoadError.invalidValue("analysisMaxPixelSize must be positive")
+        }
+        guard settings.targetPicks >= 0 else { throw LoadError.invalidValue("targetPicks can't be negative") }
+        let weights = [settings.focusWeight, settings.eyesWeight, settings.exposureWeight, settings.faceQualityWeight,
+                       settings.aestheticsWeight, settings.compositionWeight, settings.expressionWeight]
+        guard weights.allSatisfy({ $0 >= 0 && $0.isFinite }), settings.focusWeight + settings.exposureWeight > 0 else {
+            throw LoadError.invalidValue("weights must be zero or more, and focus or exposure must count")
         }
         return settings
     }

@@ -35,6 +35,11 @@ enum DebugDriver {
                 case "boxes": session.showsFaceBoxes.toggle()
                 case "crop": session.showsCropGuide.toggle()
                 case "sneak": session.isSneakPeekPresented.toggle()
+                case "compare": session.comparesFaces = false; session.isComparePresented.toggle()
+                case "compareFaces": session.comparesFaces = true; session.isComparePresented.toggle()
+                case "import": session.isImportPresented.toggle()
+                case "masks": session.isMaskExportPresented.toggle()
+                case "person": session.filter = .person(Int(argument) ?? 0)
                 case "grid": session.layout = .grid
                 case "moments": session.layout = .moments
                 case "filter": session.filter = argument == "all" ? .all : .decision(Decision(rawValue: argument) ?? .pick)

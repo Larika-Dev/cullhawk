@@ -8,6 +8,7 @@ struct SneakPeekSheet: View {
     @AppStorage("sneakPeekSize") private var size = 2048
     @AppStorage("sneakPeekFraming") private var applyFraming = false
     @AppStorage("sneakPeekKeepLocation") private var keepLocation = false
+    @AppStorage("sneakPeekHeadshots") private var headshots = false
 
     private enum Stage: Equatable { case options, writing, done }
     @State private var stage = Stage.options
@@ -50,8 +51,12 @@ struct SneakPeekSheet: View {
                     Text("3000 px, for a client gallery").tag(3000)
                     Text("Full size").tag(0)
                 }
-                if session.hasFramingSuggestions {
+                if session.hasFramingSuggestions || session.hasHeadshots {
                     Toggle("Straighten and crop where suggested", isOn: $applyFraming)
+                    if session.hasHeadshots {
+                        Toggle("Use headshot crops where there’s one person", isOn: $headshots)
+                            .disabled(!applyFraming)
+                    }
                 }
                 Toggle("Keep GPS location", isOn: $keepLocation)
             }
@@ -130,7 +135,8 @@ struct SneakPeekSheet: View {
         let options = JPEGExporter.Options(
             maxPixelSize: size == 0 ? nil : size,
             applyFraming: applyFraming,
-            stripLocation: !keepLocation
+            stripLocation: !keepLocation,
+            headshot: headshots
         )
         task = Task {
             summary = await session.exportSneakPeeks(to: destination, options: options) { done, _ in

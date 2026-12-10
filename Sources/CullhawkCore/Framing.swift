@@ -49,6 +49,40 @@ public enum Framing {
         return FramingSuggestion(angle: angle, crop: fit(crop, angle: angle, aspect: aspect))
     }
 
+    /// A 4:5 portrait crop on the one main face: the eyes about a third of the
+    /// way down, with room for hair above and shoulders below. Nil when there's
+    /// no single clear person, or the face already fills the frame.
+    public static func headshot(for photo: PhotoAnalysis, settings: CullSettings) -> FramingSuggestion? {
+        guard let w = photo.pixelWidth, let h = photo.pixelHeight, w > 0, h > 0 else { return nil }
+        let aspect = Double(w) / Double(h)
+        let faces = photo.faces.filter(\.isPrimary)
+        // In a group shot there's no one face to crop to.
+        guard faces.count == 1, let face = faces.first?.boundingBox else { return nil }
+
+        // Work in pixel-proportional units (frame is aspect × 1) so 4:5 is real 4:5.
+        var cropHeight = face.height * 3.2
+        var cropWidth = cropHeight * 4 / 5
+        let shrink = min(1, aspect / cropWidth, 1 / cropHeight)
+        cropHeight *= shrink
+        cropWidth *= shrink
+        // Not worth it when it would barely trim anything.
+        guard cropHeight < 0.9 else { return nil }
+
+        let faceCenterX = face.midX * aspect
+        let eyeLine = face.minY + face.height * 0.4
+        var x = faceCenterX - cropWidth / 2
+        var y = eyeLine - cropHeight / 3
+        x = min(max(x, 0), aspect - cropWidth)
+        y = min(max(y, 0), 1 - cropHeight)
+        let crop = CGRect(x: x / aspect, y: y, width: cropWidth / aspect, height: cropHeight)
+
+        var angle = 0.0
+        if let horizon = photo.horizon, (settings.minTiltDegrees...settings.maxTiltDegrees).contains(abs(horizon.angle)) {
+            angle = -horizon.angle
+        }
+        return FramingSuggestion(angle: angle, crop: fit(crop, angle: angle, aspect: aspect))
+    }
+
     /// The main subject: the faces that matter, or failing those what saliency found,
     /// as long as it's small enough that cropping helps.
     static func subject(of photo: PhotoAnalysis) -> CGRect? {

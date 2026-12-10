@@ -4,6 +4,8 @@ import ImageIO
 
 let usage = """
     usage: cullhawk <folder> [options]
+           cullhawk import <card or folder>... --to <folder> [--name <template>]
+           cullhawk --install-styles
 
     Scores every photo for focus, motion blur, closed eyes, exposure, noise and
     composition, groups near-duplicates and picks the best frame of each group.
@@ -18,6 +20,21 @@ let usage = """
       --frame                With --write-xmp, add a suggested straighten and
                              crop (never replacing an existing crop); with
                              --sneak-peeks, apply it to the JPEGs
+      --headshot             Like --frame, but a 4:5 headshot crop where there's
+                             one main person
+      --for <app>            lightroom (also Capture One), bridge or
+                             photo-mechanic (default lightroom)
+      --tone                 With --write-xmp, add an exposure fix and auto
+                             white balance (never over your own edits)
+      --style <name>         With --write-xmp, add a Cullhawk style: clean,
+                             warm-glow, soft-film, crisp or classic-mono
+      --install-styles       Save the styles as Lightroom and Camera Raw presets
+      --masks <dir>          Save a subject mask PNG of each pick
+      --mask-kind <kind>     people (default) or subject
+      --shoot-type <type>    wedding (default), portrait, event, sports,
+                             landscape or general
+      --target <n>           Cull the whole shoot down to n picks
+      --people               List the people found across the shoot
       --sneak-peeks <dir>    Save JPEGs of the picks for sharing tonight
       --sneak-peek-size <px> Longest side of those JPEGs (default 2048, 0 = full)
       --face-panels <dir>    Save a close-up of every face across each burst,
@@ -32,6 +49,11 @@ let usage = """
       --picks <n>            Picks per duplicate group (default 1)
       -v, --verbose          List every moment, best frame first, with reasons
       -h, --help             Show this help
+
+    import: copies photos off cards into one folder, numbered in capture order
+    across all of them. Backups from a second card slot are copied once.
+    Name tokens: {date} {time} {seq} {original} {camera} {card}
+    (default {date}_{seq}).
 
     Lightroom: picks get 3–5 stars and a green label, alternates 1 star,
     rejects 0 stars and a red label. For photos already in a catalog, use
@@ -55,6 +77,13 @@ var verbose = false
 var reportURL: URL?
 var panelsURL: URL?
 var settingsPath: String?
+var headshot = false
+var target = MetadataWriter.Target.lightroom
+var tone = false
+var style: Style?
+var masksURL: URL?
+var maskKind = SubjectMask.Kind.people
+var listPeople = false
 /// Individual flags, applied on top of `--settings` whatever the order.
 var overrides: [(inout CullSettings) -> Void] = []
 
@@ -73,9 +102,79 @@ var overrides: [(inout CullSettings) -> Void] = []
     return n
 }
 
+if arguments.first == "import" {
+    arguments.removeFirst()
+    var sources: [URL] = []
+    var destination: URL?
+    var template = Importer.defaultTemplate
+    while !arguments.isEmpty {
+        let arg = arguments.removeFirst()
+        switch arg {
+        case "--to": destination = URL(fileURLWithPath: value(after: arg), isDirectory: true)
+        case "--name": template = value(after: arg)
+        case "-h", "--help": print(usage); exit(0)
+        default:
+            if arg.hasPrefix("-") { fail("unknown import option \(arg)") }
+            sources.append(URL(fileURLWithPath: arg, isDirectory: true))
+        }
+    }
+    guard let destination, !sources.isEmpty else { fail("import needs at least one card or folder and --to <folder>") }
+    do {
+        let plan = try Importer.plan(sources: sources, destination: destination, template: template)
+        let failures = Importer.run(plan) { done, total in
+            FileHandle.standardError.write(Data("\rcopying \(done)/\(total)".utf8))
+        }
+        FileHandle.standardError.write(Data("\n".utf8))
+        for (url, reason) in failures { FileHandle.standardError.write(Data("cullhawk: \(url.path): \(reason)\n".utf8)) }
+        print("imported \(plan.items.count - failures.count) files into \(destination.path)"
+              + (plan.duplicates.isEmpty ? "" : ", skipped \(plan.duplicates.count) backup copies"))
+        exit(failures.isEmpty ? 0 : 1)
+    } catch {
+        fail("\(error)")
+    }
+}
+
 while !arguments.isEmpty {
     let arg = arguments.removeFirst()
     switch arg {
+    case "--install-styles":
+        do {
+            let files = try Style.installPresets()
+            print("installed \(files.count) styles in \(Style.presetFolder.path)")
+            print("restart Lightroom to see them under Presets › Cullhawk")
+            exit(0)
+        } catch {
+            fail("cannot install styles: \(error.localizedDescription)")
+        }
+    case "--headshot": headshot = true
+    case "--tone": tone = true
+    case "--people": listPeople = true
+    case "--for":
+        switch value(after: arg).lowercased() {
+        case "lightroom", "capture-one", "captureone": target = .lightroom
+        case "bridge": target = .bridge
+        case "photo-mechanic", "photomechanic": target = .photoMechanic
+        default: fail("--for takes lightroom, bridge or photo-mechanic")
+        }
+    case "--style":
+        let name = value(after: arg)
+        guard let found = Style.named(name) else {
+            fail("unknown style \(name); choose from \(Style.all.map(\.id).joined(separator: ", "))")
+        }
+        style = found
+    case "--masks": masksURL = URL(fileURLWithPath: value(after: arg), isDirectory: true)
+    case "--mask-kind":
+        guard let kind = SubjectMask.Kind(rawValue: value(after: arg).lowercased()) else { fail("--mask-kind takes people or subject") }
+        maskKind = kind
+    case "--shoot-type":
+        let name = value(after: arg).lowercased()
+        guard let type = ShootType(rawValue: name) else {
+            fail("unknown shoot type \(name); choose from \(ShootType.allCases.map(\.rawValue).joined(separator: ", "))")
+        }
+        overrides.insert({ type.apply(to: &$0) }, at: 0)
+    case "--target":
+        let n = max(0, integer(after: arg))
+        overrides.append { $0.targetPicks = n }
     case "-h", "--help": print(usage); exit(0)
     case "--print-settings":
         let encoder = JSONEncoder()
@@ -114,6 +213,10 @@ while !arguments.isEmpty {
 
 guard let folder else { print(usage); exit(2) }
 if embed && !writeXMP { fail("--embed only makes sense with --write-xmp") }
+if (tone || style != nil) && !writeXMP { fail("--tone and --style only make sense with --write-xmp") }
+if let masksURL, Culler.isInside(masksURL, folder: folder) {
+    fail("--masks must be outside the shoot folder")
+}
 if let sneakPeeksURL, Culler.isInside(sneakPeeksURL, folder: folder) {
     fail("--sneak-peeks must be outside the shoot folder, or the JPEGs would be culled as photos next time")
 }
@@ -174,7 +277,10 @@ if writeXMP {
     var sidecars = 0, embedded = 0, skipped = 0, failed = 0
     for photo in result.photos where photo.analysis.error == nil {
         do {
-            switch try MetadataWriter.write(photo, embed: embed, framing: frame) {
+            let options = MetadataWriter.Options(
+                embed: embed, target: target, framing: headshot ? .headshot : frame ? .suggested : .none, tone: tone, style: style
+            )
+            switch try MetadataWriter.write(photo, options: options) {
             case .sidecar: sidecars += 1
             case .embedded: embedded += 1
             case .skipped: skipped += 1
@@ -190,7 +296,7 @@ if writeXMP {
 
 if let sneakPeeksURL {
     let picks = result.photos.filter { $0.decision == .pick }
-    let options = JPEGExporter.Options(maxPixelSize: sneakPeekSize == 0 ? nil : sneakPeekSize, applyFraming: frame)
+    let options = JPEGExporter.Options(maxPixelSize: sneakPeekSize == 0 ? nil : sneakPeekSize, applyFraming: frame || headshot, headshot: headshot)
     do {
         try FileManager.default.createDirectory(at: sneakPeeksURL, withIntermediateDirectories: true)
     } catch {
@@ -206,6 +312,32 @@ if let sneakPeeksURL {
         }
     }
     print("sneak peeks: \(saved) JPEGs in \(sneakPeeksURL.path)")
+}
+
+if listPeople {
+    let people = People.find(in: result, settings: settings)
+    print("people: \(people.count) seen in more than one frame")
+    for person in people.prefix(20) {
+        let names = person.photos.sorted().prefix(6).map { result.photos[$0].analysis.url.lastPathComponent }
+        print("  person \(person.id + 1): \(person.photos.count) photos (\(names.joined(separator: ", "))\(person.photos.count > 6 ? ", …" : ""))")
+    }
+}
+
+if let masksURL {
+    do {
+        try FileManager.default.createDirectory(at: masksURL, withIntermediateDirectories: true)
+    } catch {
+        fail("cannot create \(masksURL.path): \(error.localizedDescription)")
+    }
+    var saved = 0, empty = 0
+    for photo in result.photos where photo.decision == .pick {
+        do {
+            if try SubjectMask.export(photo.analysis.url, kind: maskKind, to: masksURL) != nil { saved += 1 } else { empty += 1 }
+        } catch {
+            FileHandle.standardError.write(Data("cullhawk: \(error)\n".utf8))
+        }
+    }
+    print("masks: \(saved) in \(masksURL.path)" + (empty > 0 ? ", \(empty) picks had nothing to mask" : ""))
 }
 
 if let panelsURL {

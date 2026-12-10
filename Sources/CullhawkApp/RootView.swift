@@ -21,6 +21,7 @@ struct RootView: View {
         }
         .animation(Theme.smooth, value: session.phase)
         .overlay(alignment: .bottom) { UpdateBanner() }
+        .sheet(isPresented: $session.isImportPresented) { ImportSheet() }
         .onAppear { session.undoManager = undoManager }
         .onChange(of: undoManager) { session.undoManager = undoManager }
         .alert("Can’t open that", isPresented: Binding(

@@ -2,6 +2,30 @@
 
 Every version of Cullhawk, newest first.
 
+0.1 Beta “Dawn”, December 9, 2026
+
+The first beta. Cullhawk now covers the whole trip from memory card to editing app.
+
+New
+- Import from cards: copies photos off one or more cards into one shoot folder, renamed from a template and numbered in capture order across every card. RAW and JPEG pairs keep matching names, second-slot backups are copied once, nothing is overwritten and every copy is checked.
+- People: everyone who appears across the shoot is listed in the sidebar with their face. Click someone to see every frame they're in.
+- Cull to a set number: keeps the best frame of the strongest moments first, then second-best frames, so a short list still covers the whole day.
+- Shoot types: wedding, portrait, event, sports, landscape and general, each weighing the checks differently.
+- Filter by a minimum score or focus.
+- Compare: the best frames of a moment side by side with zoom kept in step (K), or every face across the moment, frame by frame (⇧K).
+- Ratings for Bridge and Photo Mechanic as well as Lightroom and Capture One.
+- Exposure fix and auto white balance for Lightroom, based on the whole frame and never on skin.
+- Headshot crops: a 4:5 crop on the main face where there's one clear person, for Lightroom and for sneak peeks.
+- Five built-in styles (Clean, Warm Glow, Soft Film, Crisp, Classic Mono), written into the export or installed as Lightroom and Camera Raw presets.
+- Subject masks of the picks as PNG files, for people or for any main subject.
+- Smiles now show in the score breakdown, and the inspector lists the people in each photo.
+- The command line tool gains import, --shoot-type, --target, --people, --for, --tone, --style, --headshot, --masks and --install-styles.
+
+Changes
+- Cullhawk never writes a tone or style over edits you made yourself, and updates or takes back the ones it suggested earlier.
+- The analysis cache format changed, so shoots are analysed once more the first time they're opened.
+- The README now lists every feature and compares Cullhawk with Aftershoot, Narrative and FilterPixel.
+
 0.0.3 “Elevate”, December 9, 2026
 
 Security and bug fixes from a review of the whole app.

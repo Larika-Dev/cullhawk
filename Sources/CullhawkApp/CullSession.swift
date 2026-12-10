@@ -10,6 +10,8 @@ enum PhotoFilter: Hashable {
     /// Usable frames Apple's aesthetics model rates highly.
     case standouts
     case issue(Issue)
+    /// Frames with one person in, by `Person.id`.
+    case person(Int)
 }
 
 enum BrowserLayout: String, CaseIterable, Identifiable {
@@ -32,6 +34,7 @@ struct ExportSummary {
     var embedded = 0
     var skipped = 0
     var jpegs = 0
+    var masks = 0
     var failures: [String] = []
     /// Photos whose own metadata was rewritten.
     var embeddedPhotos: [URL] = []
@@ -60,6 +63,8 @@ final class CullSession {
     private var analyses: [PhotoAnalysis] = []
     private(set) var result: CullResult?
     private var photoIndex: [URL: Int] = [:]
+    /// Everyone who appears in more than one frame, most often seen first.
+    private(set) var people: [Person] = []
     /// The photographer's own calls, which win over Cullhawk's.
     private(set) var overrides: [URL: Decision] = [:]
 
@@ -74,12 +79,20 @@ final class CullSession {
     // MARK: View state
 
     var filter: PhotoFilter = .all { didSet { withAnimation(Theme.snappy) { rebuild() } } }
+    /// Only show frames scoring at least this, 0...100.
+    var minimumScore = 0.0 { didSet { if minimumScore != oldValue { withAnimation(Theme.snappy) { rebuild() } } } }
+    /// Only show frames whose focus (0...1) is at least this.
+    var minimumFocus = 0.0 { didSet { if minimumFocus != oldValue { withAnimation(Theme.snappy) { rebuild() } } } }
     var layout: BrowserLayout = .moments
     var selection: URL?
     var isLoupePresented = false
     var isInspectorPresented = true
     var isExportPresented = false
     var isSneakPeekPresented = false
+    var isImportPresented = false
+    var isMaskExportPresented = false
+    var isComparePresented = false
+    var comparesFaces = false
     var showsCropGuide = false
     var showsFaceBoxes = false
     var zoomsToFaces = false
@@ -134,7 +147,10 @@ final class CullSession {
         result = nil
         selection = nil
         filter = .all
+        minimumScore = 0
+        minimumFocus = 0
         isLoupePresented = false
+        isComparePresented = false
         progressTotal = urls.count
         progressDone = 0
         rememberedCount = 0
@@ -215,6 +231,8 @@ final class CullSession {
         let culled = Culler.cull(analyses, settings: settings)
         result = culled
         photoIndex = Dictionary(culled.photos.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        people = People.find(in: culled, settings: settings)
+        if case .person(let id) = filter, !people.indices.contains(id) { filter = .all }
         rebuild()
     }
 
@@ -249,12 +267,30 @@ final class CullSession {
     }
 
     private func matchesFilter(_ photo: CulledPhoto) -> Bool {
-        switch filter {
+        guard photo.assessment.score >= minimumScore, photo.assessment.breakdown.focus >= minimumFocus else { return false }
+        return switch filter {
         case .all: true
         case .decision(let d): decision(for: photo) == d
         case .standouts: isStandout(photo)
         case .issue(let issue): photo.assessment.issues.contains(issue)
+        case .person(let id): photoIndex[photo.id].map { people.indices.contains(id) && people[id].photos.contains($0) } ?? false
         }
+    }
+
+    /// Whether the score or focus threshold is hiding anything.
+    var hasThresholds: Bool { minimumScore > 0 || minimumFocus > 0 }
+
+    /// The face that shows who `person` is: the photo and its face box.
+    func portrait(of person: Person) -> (url: URL, box: CGRect)? {
+        guard let result, result.photos.indices.contains(person.portrait.photo) else { return nil }
+        let photo = result.photos[person.portrait.photo]
+        return (photo.id, photo.analysis.faces[person.portrait.face].boundingBox)
+    }
+
+    /// The people in `photo`, by `Person.id`.
+    func people(in photo: CulledPhoto) -> [Person] {
+        guard let index = photoIndex[photo.id] else { return [] }
+        return people.filter { $0.photos.contains(index) }
     }
 
     func photo(_ url: URL) -> CulledPhoto? {
@@ -286,7 +322,20 @@ final class CullSession {
         case .decision(let d): decisionCounts[d] ?? 0
         case .standouts: standoutCount
         case .issue(let issue): issueCounts[issue] ?? 0
+        case .person(let id): people.indices.contains(id) ? people[id].photos.count : 0
         }
+    }
+
+    /// The frames to compare side by side: the selected one and the best of
+    /// the rest of its moment, up to four, best first.
+    var comparePhotos: [CulledPhoto] {
+        guard let url = selection else { return [] }
+        let moment = momentPhotos(containing: url)
+        var chosen = Array(moment.prefix(4))
+        if !chosen.contains(where: { $0.id == url }), let selected = photo(url) {
+            chosen[chosen.count - 1] = selected
+        }
+        return chosen
     }
 
     /// Sets the decision for the selected photo, undoably, then moves on if
@@ -385,16 +434,20 @@ final class CullSession {
         result?.photos.contains { $0.assessment.framing != nil } ?? false
     }
 
-    /// Writes ratings and labels for Lightroom, and optionally the suggested
-    /// straighten and crop.
-    func exportToLightroom(embed: Bool, framing: Bool) async -> ExportSummary {
+    var hasHeadshots: Bool {
+        result?.photos.contains { $0.assessment.headshot != nil } ?? false
+    }
+
+    /// Writes ratings and labels for Lightroom, Bridge, Capture One or Photo
+    /// Mechanic, and whatever suggestions `options` includes.
+    func exportRatings(options: MetadataWriter.Options) async -> ExportSummary {
         let photos = decidedPhotos
         let folder = folder
         return await Task.detached(priority: .userInitiated) {
             var summary = ExportSummary()
             for photo in photos {
                 do {
-                    switch try MetadataWriter.write(photo, embed: embed, framing: framing) {
+                    switch try MetadataWriter.write(photo, options: options) {
                     case .sidecar: summary.sidecars += 1
                     case .embedded:
                         summary.embedded += 1
@@ -442,6 +495,43 @@ final class CullSession {
             return summary
         }
         return await withTaskCancellationHandler { await export.value } onCancel: { export.cancel() }
+    }
+
+    /// Saves a subject mask PNG for each pick into `folder`.
+    func exportMasks(
+        to folder: URL,
+        kind: SubjectMask.Kind,
+        progress: @escaping @MainActor (Int, Int) -> Void
+    ) async -> ExportSummary {
+        let picks = decidedPhotos.filter { $0.decision == .pick }.map(\.id)
+        let export = Task.detached(priority: .userInitiated) {
+            var summary = ExportSummary()
+            for (index, url) in picks.enumerated() {
+                if Task.isCancelled { break }
+                do {
+                    if try SubjectMask.export(url, kind: kind, to: folder) != nil {
+                        summary.masks += 1
+                    } else {
+                        summary.skipped += 1
+                    }
+                } catch {
+                    summary.failures.append(String(describing: error))
+                }
+                await progress(index + 1, picks.count)
+            }
+            return summary
+        }
+        return await withTaskCancellationHandler { await export.value } onCancel: { export.cancel() }
+    }
+
+    /// Puts Cullhawk's styles where Lightroom Classic and Camera Raw find presets.
+    func installStyles() {
+        do {
+            let files = try Style.installPresets()
+            NSWorkspace.shared.activateFileViewerSelecting(files)
+        } catch {
+            errorMessage = "Cullhawk couldn’t save its styles. \(error.localizedDescription)"
+        }
     }
 
     /// Copies every pick (and its sidecar, if any) into a folder the photographer chooses.

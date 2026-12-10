@@ -24,9 +24,18 @@ struct WelcomeView: View {
                 .opacity(appeared ? 1 : 0)
                 .offset(y: appeared ? 0 : 12)
 
-                DropZone(isTargeted: isTargeted) { session.chooseFolder() }
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: appeared ? 0 : 20)
+                VStack(spacing: 10) {
+                    DropZone(isTargeted: isTargeted) { session.chooseFolder() }
+                    Button {
+                        session.isImportPresented = true
+                    } label: {
+                        Label("Import from cards", systemImage: "sdcard")
+                    }
+                    .buttonStyle(.link)
+                    .help("Copy and rename photos from memory cards, then cull them (⇧⌘I)")
+                }
+                .opacity(appeared ? 1 : 0)
+                .offset(y: appeared ? 0 : 20)
 
                 if !session.recentFolders.isEmpty {
                     RecentShoots()

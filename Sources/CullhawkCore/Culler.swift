@@ -169,10 +169,13 @@ public enum Culler {
                 group: 0, rank: 0, decision: .reject, reason: ""
             )
         }
+        let rankings = groups.map { rank($0, photos.map(\.assessment), settings: settings) }
+        let picks = settings.targetPicks > 0
+            ? targetPicks(rankings, photos.map(\.assessment), target: settings.targetPicks)
+            : Set(rankings.flatMap { $0.filter { photos[$0].assessment.isUsable }.prefix(settings.picksPerGroup) })
+
         var photoGroups: [PhotoGroup] = []
-        for (groupIndex, members) in groups.enumerated() {
-            let ranked = rank(members, photos.map(\.assessment), settings: settings)
-            let picks = Set(ranked.filter { photos[$0].assessment.isUsable }.prefix(settings.picksPerGroup))
+        for (groupIndex, ranked) in rankings.enumerated() {
             for (position, i) in ranked.enumerated() {
                 photos[i].group = groupIndex
                 photos[i].rank = position + 1
@@ -184,11 +187,28 @@ public enum Culler {
             }
             let decided = ranked.map { photos[$0] }
             for i in ranked {
-                photos[i].reason = Explanation.reason(for: photos[i], in: decided)
+                photos[i].reason = Explanation.reason(for: photos[i], in: decided, target: settings.targetPicks)
             }
             photoGroups.append(PhotoGroup(index: groupIndex, ranked: ranked))
         }
         return CullResult(settings: settings, photos: photos, groups: photoGroups)
+    }
+
+    /// The best `target` frames of the shoot, spread across moments: first the
+    /// best frame of every moment, strongest moments first, then second-best
+    /// frames, and so on, so a short list still covers the whole day.
+    static func targetPicks(_ rankings: [[Int]], _ assessments: [Assessment], target: Int) -> Set<Int> {
+        let usable = rankings.map { $0.filter { assessments[$0].isUsable } }
+        var picks: [Int] = []
+        var round = 0
+        while picks.count < target {
+            let candidates = usable.compactMap { $0.indices.contains(round) ? $0[round] : nil }
+            guard !candidates.isEmpty else { break }
+            let ordered = candidates.sorted { assessments[$0].score > assessments[$1].score }
+            picks += ordered.prefix(target - picks.count)
+            round += 1
+        }
+        return Set(picks)
     }
 
     /// Orders a group best first: usable frames by score, then rejects by score.

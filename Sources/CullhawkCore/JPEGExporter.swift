@@ -20,8 +20,14 @@ public enum JPEGExporter {
         public var applyFraming: Bool
         /// Leave GPS out, since sneak peeks usually get posted online.
         public var stripLocation: Bool
+        /// With `applyFraming`, use the headshot crop where there is one.
+        public var headshot: Bool
 
-        public init(maxPixelSize: Int? = 2048, quality: Double = 0.88, applyFraming: Bool = false, stripLocation: Bool = true) {
+        public init(
+            maxPixelSize: Int? = 2048, quality: Double = 0.88, applyFraming: Bool = false,
+            stripLocation: Bool = true, headshot: Bool = false
+        ) {
+            self.headshot = headshot
             self.maxPixelSize = maxPixelSize
             self.quality = quality
             self.applyFraming = applyFraming
@@ -52,7 +58,8 @@ public enum JPEGExporter {
         guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, decodeOptions as CFDictionary) else {
             throw CullError.unreadableImage(url)
         }
-        let framing = options.applyFraming ? photo.assessment.framing : nil
+        let framing = !options.applyFraming ? nil
+            : options.headshot ? photo.assessment.headshot ?? photo.assessment.framing : photo.assessment.framing
         guard let image = render(decoded, framing: framing) else {
             throw CullError.metadataWriteFailed(url, "could not render")
         }

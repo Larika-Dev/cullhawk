@@ -116,7 +116,7 @@ private struct ScoreCard: View {
         let b = assessment.breakdown
         let parts: [(String, Double?)] = [
             ("Focus", b.focus), ("Eyes", b.eyes), ("Exposure", b.exposure),
-            ("Faces", b.faceQuality), ("Aesthetics", b.aesthetics), ("Composition", b.composition),
+            ("Faces", b.faceQuality), ("Smiles", b.expression), ("Aesthetics", b.aesthetics), ("Composition", b.composition),
         ]
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("Score")
@@ -263,6 +263,9 @@ private struct DetailsSection: View {
                 if let aesthetics = a.aesthetics {
                     row("Aesthetics", String(format: "%+.2f", aesthetics.overall) + (aesthetics.overall >= 0.3 ? ", a standout" : ""))
                 }
+                if let tone = photo.assessment.tone {
+                    row("Exposure fix", String(format: "%+.2f stops", tone.exposure))
+                }
                 if let framing = photo.assessment.framing {
                     row("Framing", [
                         framing.straightens ? String(format: "straighten %.1f°", framing.angle) : nil,
@@ -272,6 +275,29 @@ private struct DetailsSection: View {
                 row("Faces", "\(a.faces.filter(\.isPrimary).count) main, \(a.faces.count) total")
             }
             .font(.caption)
+            let people = session.people(in: photo)
+            if !people.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(people) { person in
+                        Button {
+                            session.filter = .person(person.id)
+                        } label: {
+                            HStack(spacing: 5) {
+                                PersonAvatar(person: person, diameter: 18)
+                                Text(person.title)
+                            }
+                            .font(.caption.weight(.medium))
+                            .padding(.trailing, 7)
+                            .padding(.leading, 2)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.07), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show every frame \(person.title.lowercased()) is in")
+                    }
+                }
+                .padding(.top, 2)
+            }
             Button {
                 session.revealInFinder(photo.id)
             } label: {

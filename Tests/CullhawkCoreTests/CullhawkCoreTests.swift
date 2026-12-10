@@ -989,3 +989,211 @@ func xmpValue(_ url: URL, _ path: String) throws -> String? {
     try cache.refresh(folder: dir, urls: [photoURL])
     #expect(cache.load(folder: dir, urls: [photoURL], settings: CullSettings())[photoURL] != nil)
 }
+
+// MARK: - Shoot types, targets and people
+
+@Test func shootTypesChangeWhatCounts() throws {
+    // A sharp, well exposed frame that Apple's model finds dull.
+    let dull = analysis("dull.jpg", aesthetics: Aesthetics(overall: -0.8, isUtility: false))
+    var landscape = CullSettings()
+    ShootType.landscape.apply(to: &landscape)
+    var sports = CullSettings()
+    ShootType.sports.apply(to: &sports)
+    let wedding = Scoring.assess(dull, settings: CullSettings()).score
+    #expect(Scoring.assess(dull, settings: landscape).score < wedding)
+    #expect(sports.maxGapSeconds < CullSettings().maxGapSeconds)
+
+    // Switching back restores the shipped values rather than stacking changes.
+    var back = sports
+    ShootType.wedding.apply(to: &back)
+    #expect(back == CullSettings())
+
+    let loaded = try CullSettings.load(from: Data(#"{"shootType": "portrait", "targetPicks": 50}"#.utf8))
+    #expect(loaded.shootType == .portrait && loaded.targetPicks == 50)
+    #expect(throws: CullSettings.LoadError.self) { try CullSettings.load(from: Data(#"{"targetPicks": -1}"#.utf8)) }
+    #expect(throws: CullSettings.LoadError.self) { try CullSettings.load(from: Data(#"{"focusWeight": 0, "exposureWeight": 0}"#.utf8)) }
+}
+
+@Test func cullsToATargetAcrossMoments() {
+    // Three moments, far apart in time and look, with clearly different scores.
+    var analyses: [PhotoAnalysis] = []
+    for (m, base) in [(0, 1000.0), (1, 600.0), (2, 300.0)] {
+        for f in 0..<3 {
+            analyses.append(analysis("m\(m)f\(f).jpg", seconds: Double(m * 1000 + f), sharpness: base - Double(f) * 60, print: [Float(m * 10), 0]))
+        }
+    }
+    var settings = CullSettings()
+    settings.targetPicks = 4
+    let four = Culler.cull(analyses, settings: settings)
+    let picks = Set(four.photos.filter { $0.decision == .pick }.map(\.analysis.url.lastPathComponent))
+    // Every moment's best first, then the strongest second frame.
+    #expect(picks == ["m0f0.jpg", "m1f0.jpg", "m2f0.jpg", "m0f1.jpg"])
+    #expect(photo(four, "m0f1.jpg").reason.hasPrefix("pick: #2 of 3"))
+
+    settings.targetPicks = 2
+    let two = Culler.cull(analyses, settings: settings)
+    #expect(Set(two.photos.filter { $0.decision == .pick }.map(\.analysis.url.lastPathComponent)) == ["m0f0.jpg", "m1f0.jpg"])
+    #expect(photo(two, "m2f0.jpg").decision == .alternate)
+    #expect(photo(two, "m2f0.jpg").reason.contains("left out to keep the shoot to 2 picks"))
+}
+
+@Test func findsPeopleAcrossTheShoot() {
+    let left = CGRect(x: 0.1, y: 0.3, width: 0.15, height: 0.2)
+    let right = CGRect(x: 0.6, y: 0.3, width: 0.15, height: 0.2)
+    func person(_ a: Float, _ b: Float) -> [Float] { [a, b, 0] }
+    func withPrint(_ f: FaceResult, _ p: [Float]) -> FaceResult {
+        var f = f
+        f.featurePrint = p
+        return f
+    }
+    let bride = person(1, 0), groom = person(0, 1)
+    let result = Culler.cull([
+        // A couple shot, then later the couple swapped sides, then the bride alone.
+        analysis("1.jpg", seconds: 0, faces: [withPrint(face(box: left), bride), withPrint(face(box: right), groom)], print: [0, 0]),
+        analysis("2.jpg", seconds: 1, faces: [withPrint(face(box: left), bride), withPrint(face(box: right), groom)], print: [0, 0]),
+        analysis("3.jpg", seconds: 500, faces: [withPrint(face(box: left), groom), withPrint(face(box: right), bride)], print: [5, 5]),
+        analysis("4.jpg", seconds: 900, faces: [withPrint(face(box: left), person(0.95, 0.1))], print: [9, 0]),
+    ], settings: CullSettings())
+
+    let people = People.find(in: result, settings: CullSettings())
+    #expect(people.count == 2)
+    let names = people.map { Set($0.photos.map { result.photos[$0].analysis.url.lastPathComponent }) }
+    #expect(names[0] == ["1.jpg", "2.jpg", "3.jpg", "4.jpg"])
+    #expect(names[1] == ["1.jpg", "2.jpg", "3.jpg"])
+    // Two faces in one photo are never the same person, however alike.
+    let twins = Culler.cull([
+        analysis("t.jpg", seconds: 0, faces: [withPrint(face(box: left), bride), withPrint(face(box: right), bride)]),
+        analysis("u.jpg", seconds: 900, faces: [withPrint(face(box: left), bride), withPrint(face(box: right), bride)], print: [9, 9]),
+    ], settings: CullSettings())
+    #expect(People.find(in: twins, settings: CullSettings()).count == 2)
+}
+
+@Test func headshotCropsAreFourByFiveOnTheFace() throws {
+    var photo = framed()
+    photo.faces = [face(box: CGRect(x: 0.45, y: 0.2, width: 0.08, height: 0.12))]
+    let headshot = try #require(Framing.headshot(for: photo, settings: CullSettings()))
+    let pixelWidth = headshot.crop.width * 1500, pixelHeight = headshot.crop.height * 1000
+    #expect(abs(pixelWidth / pixelHeight - 0.8) < 0.01)
+    #expect(headshot.crop.contains(CGRect(x: 0.45, y: 0.2, width: 0.08, height: 0.12)))
+    // Not for group shots.
+    photo.faces.append(face(box: CGRect(x: 0.1, y: 0.2, width: 0.08, height: 0.12)))
+    #expect(Framing.headshot(for: photo, settings: CullSettings()) == nil)
+}
+
+@Test func toneSuggestionsLookAtTheFrameOnly() throws {
+    #expect(Tone.suggest(for: analysis("ok.jpg")) == nil)
+    let dark = try #require(Tone.suggest(for: analysis("dark.jpg", exposure: exposure(mean: 0.25))))
+    #expect(dark.exposure > 1 && dark.exposure <= 1.5)
+    let bright = try #require(Tone.suggest(for: analysis("bright.jpg", exposure: exposure(mean: 0.6))))
+    #expect(bright.exposure < 0)
+    // Never brightens a frame that already clips.
+    #expect(Tone.suggest(for: analysis("clip.jpg", exposure: exposure(mean: 0.3, highlights: 0.05))) == nil)
+    // A darker face in a well exposed frame gets no correction: skin isn't a target.
+    let darkerSkin = analysis("face.jpg", faces: [face(exposure: exposure(mean: 0.18))])
+    #expect(Tone.suggest(for: darkerSkin) == nil)
+}
+
+@Test func toneAndStylesGoInWithoutOverwritingEdits() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var photo = try raw("IMG_1.CR2", in: dir, framing: nil)
+    photo.assessment.tone = ToneSuggestion(exposure: 0.5)
+    let sidecar = dir.appendingPathComponent("IMG_1.xmp")
+
+    _ = try MetadataWriter.write(photo, options: .init(tone: true, style: .classicMono))
+    #expect(try xmpValue(sidecar, "crs:Exposure2012") == "+0.50")
+    #expect(try xmpValue(sidecar, "crs:WhiteBalance") == "Auto")
+    #expect(try xmpValue(sidecar, "crs:ConvertToGrayscale") == "True")
+    #expect(try xmpValue(sidecar, "crs:ProcessVersion") == "11.0")
+
+    // A different style replaces Cullhawk's last one completely.
+    _ = try MetadataWriter.write(photo, options: .init(style: .clean))
+    #expect(try xmpValue(sidecar, "crs:ConvertToGrayscale") == nil)
+    #expect(try xmpValue(sidecar, "crs:Exposure2012") == nil)
+    #expect(try xmpValue(sidecar, "crs:Contrast2012") == "+10")
+
+    // None at all takes them back.
+    _ = try MetadataWriter.write(photo, options: .init())
+    #expect(try xmpValue(sidecar, "crs:Contrast2012") == nil)
+    #expect(try xmpValue(sidecar, "crs:HasSettings") == nil)
+
+    // The photographer's own edit is never touched.
+    let edited = dir.appendingPathComponent("IMG_2.xmp")
+    try MetadataWriter.writeSidecar(edited, stars: 2, label: "")
+    let metadata = try #require(CGImageMetadataCreateMutableCopy(CGImageMetadataCreateFromXMPData(Data(contentsOf: edited) as CFData)!))
+    CGImageMetadataRegisterNamespaceForPrefix(metadata, MetadataWriter.cameraRawNamespace as CFString, "crs" as CFString, nil)
+    CGImageMetadataSetValueWithPath(metadata, nil, "crs:Exposure2012" as CFString, "-0.70" as CFString)
+    try (CGImageMetadataCreateXMPData(metadata, nil)! as Data).write(to: edited)
+    var other = try raw("IMG_2.CR2", in: dir, framing: nil)
+    other.assessment.tone = ToneSuggestion(exposure: 1)
+    _ = try MetadataWriter.write(other, options: .init(tone: true, style: .crisp))
+    #expect(try xmpValue(edited, "crs:Exposure2012") == "-0.70")
+    #expect(try xmpValue(edited, "crs:Contrast2012") == nil)
+}
+
+@Test func ratingsSuitEachApp() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var reject = try raw("IMG_1.CR2", in: dir, framing: nil)
+    reject.decision = .reject
+    _ = try MetadataWriter.write(reject, options: .init(target: .bridge))
+    #expect(try xmpValue(dir.appendingPathComponent("IMG_1.xmp"), "xmp:Rating") == "-1")
+
+    let pick = try raw("IMG_2.CR2", in: dir, framing: nil)
+    _ = try MetadataWriter.write(pick, options: .init(target: .photoMechanic))
+    let sidecar = dir.appendingPathComponent("IMG_2.xmp")
+    #expect(try xmpValue(sidecar, "photomechanic:Tagged") == "True")
+    #expect(try xmpValue(sidecar, "xmp:Label") == "Green")
+    #expect(MetadataWriter.rating(for: pick, target: .bridge).label == "Approved")
+}
+
+@Test func stylePresetsAreValidXMP() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let files = try Style.installPresets(in: dir)
+    #expect(files.count == Style.all.count)
+    for (file, style) in zip(files, Style.all) {
+        #expect(try xmpValue(file, "crs:PresetType") == "Normal")
+        for (key, value) in style.settings {
+            #expect(try xmpValue(file, "crs:\(key)") == value)
+        }
+    }
+}
+
+@Test func importsFromSeveralCardsAndRenames() throws {
+    let root = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let cardA = root.appendingPathComponent("CARD_A/DCIM/100CANON"), cardB = root.appendingPathComponent("CARD_B/DCIM")
+    try FileManager.default.createDirectory(at: cardA, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: cardB, withIntermediateDirectories: true)
+    // RAW+JPEG pair on card A, the same pair backed up on card B, and another shot on B.
+    try writeJPEG(texture(seed: 1), to: cardA.appendingPathComponent("IMG_0001.JPG"))
+    try Data("raw".utf8).write(to: cardA.appendingPathComponent("IMG_0001.CR3"))
+    try writeJPEG(texture(seed: 1), to: cardB.appendingPathComponent("IMG_0001.JPG"))
+    try Data("raw".utf8).write(to: cardB.appendingPathComponent("IMG_0001.CR3"))
+    try writeJPEG(texture(seed: 2), to: cardB.appendingPathComponent("DSC_0042.JPG"))
+    let shoot = root.appendingPathComponent("Shoot")
+
+    let plan = try Importer.plan(sources: [root.appendingPathComponent("CARD_A"), root.appendingPathComponent("CARD_B")],
+                                 destination: shoot, template: "smith_{seq}_{original}")
+    #expect(plan.duplicates.count == 2)
+    let names = plan.items.map(\.destination.lastPathComponent).sorted()
+    #expect(names == ["smith_0001_DSC_0042.JPG", "smith_0002_IMG_0001.CR3", "smith_0002_IMG_0001.JPG"]
+        || names == ["smith_0001_IMG_0001.CR3", "smith_0001_IMG_0001.JPG", "smith_0002_DSC_0042.JPG"])
+    #expect(Importer.run(plan).isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: shoot.path).count == 3)
+
+    // Importing again never overwrites: the new copies get their own names.
+    let again = try Importer.plan(sources: [root.appendingPathComponent("CARD_B")], destination: shoot, template: "smith_{seq}_{original}")
+    #expect(again.items.allSatisfy { !FileManager.default.fileExists(atPath: $0.destination.path) })
+    #expect(throws: Importer.ImportError.self) {
+        try Importer.plan(sources: [root], destination: shoot, template: "{seq}")
+    }
+}
+
+@Test func importNamesAreSafe() {
+    let shot = Importer.Shot(files: [], date: nil, camera: "EOS R5/II", card: "A", originalStem: "IMG_1", size: 0)
+    #expect(Importer.render("{camera}_{seq}", shot: shot, number: 7) == "EOS R5-II_0007")
+    #expect(Importer.render("../{date}", shot: shot, number: 1) == "-undated")
+    #expect(Importer.render("", shot: shot, number: 3) == "undated_0003")
+}
