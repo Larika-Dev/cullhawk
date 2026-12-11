@@ -2,6 +2,13 @@
 
 Every version of Cullhawk, newest first.
 
+0.1.3 Beta “Dawn”, December 11, 2026
+
+Fairer face scores.
+
+Fairness
+- The face part of the score now compares each person only with their own other frames of the moment. Before, Vision's rating of a face counted as it was, so someone Vision happens to rate lower scored a little lower everywhere. Now a person's best frame of a moment gets full marks, and someone photographed once is never marked down for how their face looks.
+
 0.1.2 Beta “Dawn”, December 10, 2026
 
 A calmer, steadier window.

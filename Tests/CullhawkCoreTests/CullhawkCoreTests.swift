@@ -503,6 +503,27 @@ func photo(_ result: CullResult, _ name: String) -> CulledPhoto {
     #expect(result.rankedPhotos.map(\.analysis.url.lastPathComponent) == ["b.jpg", "a.jpg", "c.jpg"])
 }
 
+@Test func faceQualityOnlyComparesPeopleWithThemselves() {
+    // Two people photographed once each, whom Vision happens to rate very
+    // differently: neither is marked down for how their face looks.
+    let result = Culler.cull([
+        analysis("a.jpg", seconds: 0, faces: [face(quality: 0.9)], print: [0, 0]),
+        analysis("b.jpg", seconds: 100, faces: [face(quality: 0.3)], print: [9, 9]),
+    ], settings: CullSettings())
+    let a = photo(result, "a.jpg"), b = photo(result, "b.jpg")
+    #expect(a.group != b.group)
+    #expect(a.assessment.breakdown.faceQuality == 1 && b.assessment.breakdown.faceQuality == 1)
+    #expect(a.assessment.score == b.assessment.score)
+
+    // Within a moment, the same person's weaker frame is marked down against their best.
+    let burst = Culler.cull([
+        analysis("c.jpg", seconds: 0, faces: [face(quality: 0.4)]),
+        analysis("d.jpg", seconds: 1, faces: [face(quality: 0.2)]),
+    ], settings: CullSettings())
+    #expect(photo(burst, "c.jpg").assessment.breakdown.faceQuality == 1)
+    #expect(photo(burst, "d.jpg").assessment.breakdown.faceQuality == 0.5)
+}
+
 @Test func everyPhotoGetsAReason() {
     let result = Culler.cull([
         analysis("1.jpg", seconds: 0),

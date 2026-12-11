@@ -101,8 +101,12 @@ public enum Scoring {
     }
 
     /// `eyeBaselines` holds, by face index, each person's most open eyes in
-    /// the rest of the moment (see `EyeCheck.baselines`).
-    public static func assess(_ photo: PhotoAnalysis, settings: CullSettings, eyeBaselines: [Int: Double] = [:]) -> Assessment {
+    /// the rest of the moment (see `EyeCheck.baselines`), and `bestQualities`
+    /// each person's best face quality in the moment.
+    public static func assess(
+        _ photo: PhotoAnalysis, settings: CullSettings,
+        eyeBaselines: [Int: Double] = [:], bestQualities: [Int: Double] = [:]
+    ) -> Assessment {
         guard photo.error == nil else {
             let zero = ScoreBreakdown(focus: 0, exposure: 0, composition: 0)
             return Assessment(score: 0, breakdown: zero, issues: [.unreadable])
@@ -117,7 +121,7 @@ public enum Scoring {
             focus: focus(photo, primaryFaces, settings, &issues),
             eyes: eyes(eyeStates, &issues),
             exposure: exposure(photo, primaryFaces, settings, &issues),
-            faceQuality: average(primaryFaces.compactMap(\.captureQuality)),
+            faceQuality: faceQuality(photo.faces, bestQualities),
             aesthetics: aesthetics(photo, &issues),
             composition: composition(photo, primaryFaces, settings, &issues),
             expression: smiles(primaryFaces)
@@ -233,6 +237,18 @@ public enum Scoring {
         guard let a = photo.aesthetics else { return nil }
         if a.isUtility { issues.append(.utilityShot) }
         return (a.overall + 1) / 2
+    }
+
+    /// How each main face compares with the same person's best frame of the
+    /// moment, never with other people: Vision's quality rating is a learned
+    /// judgement of a face, so on its own it could favour some faces over
+    /// others. Someone seen once has nothing to compare with and gets full marks.
+    private static func faceQuality(_ faces: [FaceResult], _ bests: [Int: Double]) -> Double? {
+        average(faces.indices.compactMap { i in
+            guard faces[i].isPrimary, let quality = faces[i].captureQuality else { return nil }
+            guard let best = bests[i], best > 0 else { return 1 }
+            return min(1, quality / best)
+        })
     }
 
     private static func smiles(_ faces: [FaceResult]) -> Double? {

@@ -156,16 +156,25 @@ public enum Culler {
         )
 
         // Each person's eyes are judged against their own other frames of the moment.
+        // Face quality too: only ever against the same person.
         var eyeBaselines = [[Int: Double]](repeating: [:], count: ordered.count)
+        var bestQualities = eyeBaselines
         for members in groups {
-            let baselines = EyeCheck.baselines(for: members.map { ordered[$0].faces }, settings: settings)
-            for (member, baseline) in zip(members, baselines) { eyeBaselines[member] = baseline }
+            let frames = members.map { ordered[$0].faces }
+            let baselines = EyeCheck.baselines(for: frames, settings: settings)
+            let bests = FaceTracker.bests(frames) { $0.captureQuality }
+            for (k, member) in members.enumerated() {
+                eyeBaselines[member] = baselines[k]
+                bestQualities[member] = bests[k]
+            }
         }
 
         var photos = ordered.indices.map { i in
             CulledPhoto(
                 analysis: ordered[i],
-                assessment: Scoring.assess(ordered[i], settings: settings, eyeBaselines: eyeBaselines[i]),
+                assessment: Scoring.assess(
+                    ordered[i], settings: settings, eyeBaselines: eyeBaselines[i], bestQualities: bestQualities[i]
+                ),
                 group: 0, rank: 0, decision: .reject, reason: ""
             )
         }
@@ -214,7 +223,8 @@ public enum Culler {
     /// Orders a group best first: usable frames by score, then rejects by score.
     /// Near-identical frames score within a point or two of each other, and
     /// there the faces should decide, so among the frames within `tieMargin`
-    /// of the best, the one Vision rates highest for face quality goes first.
+    /// of the best, the one where people look best next to their own other
+    /// frames goes first.
     static func rank(_ members: [Int], _ assessments: [Assessment], settings: CullSettings) -> [Int] {
         var ranked = members.sorted { a, b in
             let (x, y) = (assessments[a], assessments[b])

@@ -44,6 +44,20 @@ public enum FaceTracker {
         }
         return tracks
     }
+
+    /// For each frame, the highest `value` of each main face's person across
+    /// the frames, by face index. Faces seen only once are their own best.
+    public static func bests(_ frames: [[FaceResult]], value: (FaceResult) -> Double?) -> [[Int: Double]] {
+        var bests = [[Int: Double]](repeating: [:], count: frames.count)
+        for track in track(frames) {
+            let values = track.enumerated().compactMap { frame, face in face.flatMap { value(frames[frame][$0]) } }
+            guard let best = values.max() else { continue }
+            for (frame, face) in track.enumerated() {
+                if let face { bests[frame][face] = best }
+            }
+        }
+        return bests
+    }
 }
 
 /// Decides whether eyes are closed by comparing each person with themselves.

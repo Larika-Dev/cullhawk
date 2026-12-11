@@ -1,7 +1,7 @@
 /// The one place the version lives. scripts/build-app.sh reads it from here.
 public enum CullhawkVersion {
     /// Major.minor.patch, as macOS wants it in the app bundle.
-    public static let number = "0.1.2"
+    public static let number = "0.1.3"
     /// "alpha", "beta"… or nil for a final release.
     public static let stage: String? = "beta"
     public static let codename = "Dawn"

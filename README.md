@@ -10,7 +10,7 @@
 
 A wedding or event can easily run to 4,000 frames, most of them near-copies of each other. Cullhawk looks at every frame, groups the ones that belong to the same moment, puts the best of each moment first and tells you in plain words why it picked or rejected each one. Then it hands the result to Lightroom, Capture One, Photo Mechanic or Bridge.
 
-It's free for personal and commercial work, there's no limit on shoots or photos, and everything runs on your Mac. Nothing is uploaded. The current version is Beta 0.1.2 "Dawn".
+It's free for personal and commercial work, there's no limit on shoots or photos, and everything runs on your Mac. Nothing is uploaded. The current version is Beta 0.1.3 "Dawn".
 
 Getting started takes a minute.
 
@@ -98,7 +98,7 @@ The keys you'll use most.
 | ⇧⌘E | Copy the picks to a folder |
 | ⌘Z | Undo |
 
-Fair to every face. Closed eyes are judged by comparing each person with themselves, never with a fixed idea of what open eyes look like, because eye shape varies so much from person to person. A blink is someone's eyes being much less open than in their own other frames of the same moment. With only one frame of someone, their eyes only count as closed if the outline is nearly flat and Core Image's separate blink detector agrees, so narrow or smiling eyes are never marked as closed. People looking down at a bouquet aren't mistaken for blinking. The darkness check on faces is set low on purpose so darker skin is never flagged as underexposed, and the exposure fix looks only at the whole frame, never at faces, and never darkens a bright scene that isn't blown out. People are grouped by appearance only and never identified by name.
+Fair to every face. Closed eyes are judged by comparing each person with themselves, never with a fixed idea of what open eyes look like, because eye shape varies so much from person to person. A blink is someone's eyes being much less open than in their own other frames of the same moment. With only one frame of someone, their eyes only count as closed if the outline is nearly flat and Core Image's separate blink detector agrees, so narrow or smiling eyes are never marked as closed. People looking down at a bouquet aren't mistaken for blinking. Face quality works the same way: each person's frames are compared with their own best frame of the moment, never with anyone else's face. The darkness check on faces is set low on purpose so darker skin is never flagged as underexposed, and the exposure fix looks only at the whole frame, never at faces, and never darkens a bright scene that isn't blown out. People are grouped by appearance only and never identified by name.
 
 How ratings reach your editing app. Lightroom doesn't store its pick and reject flags in files, so Cullhawk uses stars and colour labels, which every major app reads. Picks get three to five stars depending on score and a green label, alternates one star, and rejects no stars and a red label. Bridge gets its own Approved label and Reject rating, and in Photo Mechanic picks are also tagged. RAW files get an .xmp sidecar, merged into any that's already there. JPEG, HEIC, TIFF and DNG files keep their metadata inside, so Cullhawk only writes to them if you ask, and even then it never touches the pixels. If the photos are already in Lightroom, select them and choose Metadata › Read Metadata from Files.
 
